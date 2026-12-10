@@ -542,3 +542,55 @@ def test_the_real_core_install_leaves_two_blanks(tmp_path):
     assert [l.split()[0] for l in tail.splitlines() if l.strip().startswith(OPEN)] == [
         ph("BRAKE_LOCATION"), ph("BRANCH_PREFIX")]
     assert (target / ORDERS).is_file() and f"wrote      {ORDERS}" in cp.stdout
+
+
+# ------------------------------------------------------------- round 9: --set fills an existing file (decision 57)
+
+def test_set_fills_a_placeholder_left_in_a_hand_edited_file_and_nothing_else(tmp_path):
+    kit = modules_kit(tmp_path)
+    target = tmp_path / "repo"
+    target.mkdir()
+    assert run(kit, target, "--no-infer", "--with", "done").returncode == 0
+    agents = target / "AGENTS.md"
+    edited = agents.read_text().replace("## Closing Note\n", "## Closing Note\n\nOur own rule, {{lower}}, $"
+                                        + ph("PROJECT_NAME") + " stays.\n")
+    agents.write_bytes(edited.replace("\n", "\r\n").encode())  # CRLF, a hand edit and a placeholder
+    lane = target / ".claude/commands/lane.md"
+    assert ph("DEFAULT_BRANCH") in lane.read_text()  # unchanged from the kit, still unfilled
+    cp = run(kit, target, "--no-infer", "--set", "PROJECT_NAME=widget", "--set", "DONE_FLOOR=one green day",
+             "--set", "DEFAULT_BRANCH=trunk")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    out = cp.stdout
+    for name, rel in (("PROJECT_NAME", "AGENTS.md"), ("DEFAULT_BRANCH", "AGENTS.md"),
+                      ("DEFAULT_BRANCH", ".claude/commands/lane.md"),
+                      ("DONE_FLOOR", "docs/ai-native-sdlc/modules/done.md"),
+                      ("DEFAULT_BRANCH", ".claude/commands/ship-and-verify.md")):
+        assert f"filled     {name} in {rel}" in out, (name, rel, out)
+    assert "kept       AGENTS.md" in out and "unchanged  .claude/commands/lane.md" not in out
+    want = edited.replace(ph("PROJECT_NAME") + "\n", "widget\n", 1).replace(ph("DEFAULT_BRANCH"), "trunk")
+    assert agents.read_bytes() == want.replace("\n", "\r\n").encode()  # only the tokens changed
+    assert "Our own rule, {{lower}}, $" + ph("PROJECT_NAME") + " stays." in agents.read_text()
+    assert "On trunk." in lane.read_text()
+    assert "Hold one green day." in (target / "docs/ai-native-sdlc/modules/done.md").read_text()
+    assert ph("DEFAULT_BRANCH") in (target / "docs/ai-native-sdlc/getting-started.md").read_text()  # a guide
+    assert "placeholder(s) filled in existing files" in out
+    # --check reflects it: only TEST_CMD is left.
+    check = run(kit, target, "--check")
+    assert check.returncode == 1 and "1 placeholder(s) unfilled" in check.stdout, check.stdout
+    assert ph("TEST_CMD") in check.stdout and ph("PROJECT_NAME") not in check.stdout
+    again = run(kit, target, "--no-infer", "--set", "TEST_CMD=make test")
+    assert "filled     TEST_CMD in AGENTS.md" in again.stdout
+    assert run(kit, target, "--check").returncode == 0
+    quiet = run(kit, target, "--no-infer", "--set", "TEST_CMD=make test")
+    assert "  filled     " not in quiet.stdout and "filled in existing files" not in quiet.stdout
+
+
+def test_inference_alone_still_never_edits_an_existing_file(tmp_path):
+    kit = modules_kit(tmp_path, with_sdlc=True)
+    target = make_repo(tmp_path / "plain", {"README.md": "# x\n"}, remote=None)
+    assert run(kit, target, "--no-infer").returncode == 0
+    (target / "pyproject.toml").write_text('[project]\nname = "widget"\n')
+    before = (target / "AGENTS.md").read_text()
+    cp = run(kit, target)
+    assert "  filled     " not in cp.stdout and (target / "AGENTS.md").read_text() == before
+    assert ph("PROJECT_NAME") in before

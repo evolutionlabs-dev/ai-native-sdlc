@@ -47,7 +47,9 @@ rules:
       Per push, a person says yes to: customer-facing sends, money, secrets
       (creating, rotating, exposing), deletions or history rewrites, and
       public surfaces. A plain "hold" from a person stops every push until
-      lifted.
+      lifted. Paths that always need a person are in `.sdlc/stop-paths`, and
+      `python3 .sdlc/digest.py` lists what waits for one (`install.sh
+      --hook` writes both).
     why: These are the actions that cannot be taken back.
 
   - id: brake

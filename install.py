@@ -26,9 +26,12 @@ What it copies, found by glob so new files need no code change:
   templates/modules/NAME/brief.md  -> <target>/docs/ai-native-sdlc/modules/NAME.md
   templates/modules/NAME/commands/*.md -> <target>/<commands-dir>/
   and on every core install:
-  (a commented starter)            -> <target>/.sdlc/stop-paths  (only when
+  (a starter)                      -> <target>/.sdlc/stop-paths  (only when
                                       absent; never overwritten, even with
-                                      --force: the stop paths are yours)
+                                      --force: the stop paths are yours; on
+                                      by default: AGENTS.md, CLAUDE.md,
+                                      .claude/commands/*, .github/workflows/*,
+                                      *migrations/*, .env*)
   sdlc/digest.py                   -> <target>/.sdlc/digest.py  (run it as
                                       `python3 .sdlc/digest.py [--since REF]`
                                       from the target's root; stdlib only)
@@ -49,13 +52,16 @@ edits nothing.
 
 Inference: it reads the target (through sdlc/infer.py beside this file) and
 fills PROJECT_NAME, DEFAULT_BRANCH and TEST_CMD, but only when the value is
-found with confidence, and only in files it is writing now. It never edits an
-existing file to fill a value. Each value is printed with its source.
+found with confidence, and only in files it is writing now. Inference never
+edits an existing file. Each value is printed with its source.
 STANDING_ORDERS_PATH is the value already in the target's AGENTS.md, else
 docs/standing-orders.md (source "default"). --no-infer turns this off.
 --set NAME=VALUE (repeatable) fills any placeholder with your value, ahead of
 inference and with --no-infer too; --set TEST_CMD=... also names the hook's
-test command.
+test command. Unlike inference, --set also fills a placeholder still unfilled
+in a file already there (the core files and the installed modules), without
+--force: it replaces only the literal {{NAME}} token, touches no other text,
+and reports "filled NAME in <file>".
 
 Hook: --hook writes a pre-push hook (POSIX sh, mode 0755). The hook needs
 no kit and no pip. Cheapest check first:
@@ -199,18 +205,27 @@ STOP_PATHS_STARTER = """\
 # the path from the repository root, and * also matches /, so billing/*
 # covers billing/x/y.py. A trailing / means the whole folder.
 #
-# Two tools read this file:
+# Three tools read this file:
 #   - the pre-push hook (install.sh --hook) blocks a push that sends a
 #     commit touching one of these paths with no Approved-by: trailer;
+#   - the pull-request gate (install.sh --ci) fails such a pull request
+#     until someone who wrote none of its commits approves it;
 #   - the digest (python3 .sdlc/digest.py) lists such commits under
 #     "Needs you".
 # For the server's side, `install.sh <repo> --codeowners @you` prints a
 # CODEOWNERS line for each glob. Commit this file.
 #
-# Uncomment the lines that apply, or add your own:
+# On by default: the brief and routines (the human's), CI, schema changes
+# and secrets. Harmless when a path is absent; delete any you do not want.
+AGENTS.md
+CLAUDE.md
+.claude/commands/*
+.github/workflows/*
+*migrations/*
+.env*
+#
+# More examples: uncomment the lines that apply, or add your own.
 # billing/*
-# migrations/*
-# .github/workflows/*
 # docs/public/*
 """
 
@@ -388,6 +403,23 @@ def fill(text: str, values: dict[str, str]) -> str:
     """Put each value in place of its {{NAME}}. Only kit placeholders: a GitHub
     expression (${{ ... }}) is never touched."""
     return PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), text)
+
+
+def fill_existing(path: Path, sets: dict[str, str]) -> list[str]:
+    """Fill the --set placeholders still unfilled in a file already there.
+    Only the literal {{NAME}} tokens change, in one pass (a value that holds
+    another token is not filled again); every other byte, line endings
+    included, stays. Returns the names filled, [] when none (nothing written)."""
+    if not sets or path.is_symlink() or not path.is_file():
+        return []
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    names = sorted(set(PLACEHOLDER_RE.findall(text)) & set(sets))
+    if names:
+        _write(path, fill(text, {n: sets[n] for n in names}))
+    return names
 
 
 # ---------------------------------------------------------------- modules block
@@ -708,20 +740,23 @@ def install_ci(target: Path, test_command: str | None, result: dict | None = Non
 
 def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs: Path = DOCS,
             commands_dir: str = DEFAULT_COMMANDS_DIR, with_modules: tuple = (),
-            values: dict | None = None, kit_digest: Path = KIT_DIGEST) -> dict:
+            values: dict | None = None, kit_digest: Path = KIT_DIGEST,
+            sets: dict | None = None) -> dict:
     """Copy the core, the named modules and the guides into target, plus the
     starter .sdlc/stop-paths (only when absent), .sdlc/digest.py, and the
     standing-orders stub at STANDING_ORDERS_PATH (only when this run fills
     that slot and the file is absent).
 
     Returns {'written', 'unchanged', 'kept', 'renamed', 'unfilled', 'block',
-    'updated', 'yours', 'notes'} (paths relative to the target), plus 'note'
-    and 'code' when nothing was installed. `values` fills placeholders, only
-    in files written now.
+    'updated', 'yours', 'notes', 'filled'} (paths relative to the target),
+    plus 'note' and 'code' when nothing was installed. `values` fills
+    placeholders, only in files written now. `sets` (from --set) also fills
+    a placeholder still unfilled in a core or installed module file already
+    there, token only; 'filled' lists (name, file) for each.
     """
     values = values or {}
     result = {"written": [], "unchanged": [], "kept": [], "renamed": [], "unfilled": {}, "block": "",
-              "updated": [], "yours": [], "notes": []}
+              "updated": [], "yours": [], "notes": [], "filled": []}
     missing = []
     if not template_files(templates):
         missing.append(f"no templates found under {templates}")
@@ -768,6 +803,14 @@ def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs
         result["written"].append(rel)
         if kind in TEMPLATE_KINDS and ORDERS_PH in values and "{{" + ORDERS_PH + "}}" in raw:
             orders_filled = True
+    for rel in installed_template_rels(target, templates, docs, cdir) if sets else []:
+        if rel in result["written"]:
+            continue  # filled as it was written
+        names = fill_existing(target / rel, sets)
+        if names and rel in result["unchanged"]:
+            result["unchanged"].remove(rel)  # no longer the kit's text as shipped
+        result["filled"] += [(n, rel) for n in names]
+        orders_filled = orders_filled or ORDERS_PH in names
     install_gate_files(target, result, force, kit_digest)
     _install_orders_stub(target, values.get(ORDERS_PH), orders_filled, result, templates)
     shipped ={PurePosixPath(rel).name for _, rel, kind in files if kind in TEMPLATE_KINDS}
@@ -1317,10 +1360,15 @@ def codeowners_line(glob: str) -> tuple[str, str]:
     head, sep, tail = glob.rpartition("/")
     if sep and tail in ("*", "**") and not re.search(r"[*?\[]", head):
         return f"/{head}/", ""
+    if (sep and tail == "*" and head.startswith("*") and len(head) > 1
+            and not re.search(r"[*?\[/]", head[1:])):
+        return f"{head}/", ""  # e.g. *migrations/*: a folder ending so, at any depth, in both
     if not re.search(r"[*?\[]", glob):
         return f"/{glob}", ""
     if "/" not in glob:
-        return glob, ""  # e.g. *.env: any depth in both
+        if glob.startswith("*"):
+            return glob, ""  # e.g. *.env: any depth in both
+        return f"/{glob}", ""  # e.g. .env*: from the root in both
     return f"/{glob}", "check by hand: in CODEOWNERS * stops at /"
 
 
@@ -1409,8 +1457,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--test-command", metavar="CMD", help="the test command for TEST_CMD and the hook (default: inferred)")
     ap.add_argument("--no-infer", action="store_true", help="fill no placeholder from the repository")
     ap.add_argument("--set", dest="sets", action="append", default=[], metavar="NAME=VALUE",
-                    help="fill the placeholder NAME with VALUE in files written now (repeatable; "
-                         "wins over inference)")
+                    help="fill the placeholder NAME with VALUE in files written now, and where it is "
+                         "still unfilled in files already there (repeatable; wins over inference)")
     ap.add_argument("--force", action="store_true", help="overwrite existing files that differ from the kit's")
     ap.add_argument("--commands-dir", default=DEFAULT_COMMANDS_DIR, metavar="DIR",
                     help=f"where the routines go, relative to the target (default: {DEFAULT_COMMANDS_DIR})")
@@ -1479,7 +1527,7 @@ def main(argv: list[str] | None = None) -> int:
         r = install_gate_files(target)
     else:
         r = install(target, force=args.force, commands_dir=args.commands_dir, with_modules=with_modules,
-                    values=values)
+                    values=values, sets=sets)
     if "note" in r:
         print(f"install: {r['note']}")
         return r["code"]
@@ -1495,7 +1543,11 @@ def main(argv: list[str] | None = None) -> int:
     elif note:
         print(f"inference: {note}")
     if rows:
-        print("inferred (filled only in files written now; existing files are never edited):")
+        if sets:
+            print("values (inferred ones fill only files written now; a --set value also fills its "
+                  "placeholder where an existing file still holds it):")
+        else:
+            print("inferred (filled only in files written now; existing files are never edited):")
         width = max(15, *(len(ph) for ph, _, _ in rows))
         for ph, value, src in rows:
             shown = value if value is not None else "not filled"
@@ -1513,6 +1565,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  kept       {k}  (yours differs; re-run with --force to overwrite)")
     for y in r["yours"]:
         print(f"  yours      {y}  (your stop paths; never overwritten, even with --force)")
+    for name, rel in r.get("filled", []):
+        print(f"  filled     {name} in {rel}  (--set: only the placeholder changed)")
     for n in r["notes"]:
         print(f"  note       {n}")
     if not hook_only:
@@ -1528,8 +1582,10 @@ def main(argv: list[str] | None = None) -> int:
                   "Paste this where the brief lists its modules:\n")
             print(block_text(target))
             print()
+    filled = r.get("filled", [])
     print(f"install: {len(r['written']) + len(r['updated'])} written, {len(r['unchanged'])} unchanged, "
-          f"{len(r['kept'])} kept (differs, no --force)")
+          f"{len(r['kept'])} kept (differs, no --force)"
+          + (f"; {len(filled)} placeholder(s) filled in existing files" if filled else ""))
     if not hook_only and r["unfilled"]:
         print(f"\n{len(r['unfilled'])} placeholders to fill (each is explained in the table in {GUIDE}):")
         width = max(len(n) for n in r["unfilled"]) + 4

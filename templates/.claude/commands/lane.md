@@ -53,8 +53,9 @@ never spawn a lane whose whole job is one grep you could run yourself
 >   install fails, the gate is cannot-measure, with the reason. A red from a
 >   missing package is not a code failure, and a skipped gate is not a pass.
 > - **Heavy suites take turns on a lock** (contract; the lock is a binding).
->   Run any heavy gate as `flock [/tmp/heavy-tests.lock] [command]`. Two heavy
->   suites at once can exhaust a machine's memory, and both reds look real.
+>   Run any heavy gate under a lock, e.g. `flock [lockfile] [command]` on
+>   Linux (macOS: `shlock` or `lockf`). Two heavy suites at once can exhaust
+>   a machine's memory, and both reds look real.
 > - **Stop cleanly at a usage cap** (contract). Stop starting new work. If you
 >   own a lane branch in your own clone, commit work-in-progress to that
 >   branch only. Otherwise leave your edits in place. Then report: done, not

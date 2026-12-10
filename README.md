@@ -24,6 +24,9 @@ on your own repository in the first hour:
    in `.sdlc/stop-paths`, does not leave the machine until it carries
    `Approved-by:` from a human. A force push that rewrites the default
    branch, or deletes it, is blocked by what it does, with no label needed.
+   The starter list already holds the brief and routines (`AGENTS.md`,
+   `.claude/commands/`), CI workflows, migrations and `.env*`; add your
+   own money and public paths, which only you know.
 3. **The digest is your daily view, queue included.** `python3
    .sdlc/digest.py` lists what needs you first, then what you approved,
    then every branch still waiting to land (flagged ones first), then a
@@ -63,9 +66,10 @@ the server: a required test check, and a stop-class check that passes
 only on an approving review from someone who wrote none of those commits
 ([getting started](docs/getting-started.md) has the recipe and its
 limits; it is tested against recorded API answers, not yet on a live
-host). The digest reads branches; `--prs` adds open pull requests. And how much human review all this saves has
-not been measured: the digest prints the share of commits it routed to
-you, so measure it on your own repository against what you read today.
+host). The digest reads branches; `--prs` adds open pull requests. And
+how much human review all this saves has not been measured: the digest
+prints the share of commits it routed to you, so measure it on your own
+repository against what you read today.
 
 ## Quick start
 
@@ -79,7 +83,9 @@ git clone https://github.com/evolutionlabs-dev/ai-native-sdlc.git && cd ai-nativ
 ./install.sh --list-modules               # what you can add, and when
 ```
 
-Your first push after installing needs you: it adds `.sdlc/stop-paths`
+Fill the two blanks on the first run with `--set BRAKE_LOCATION=...
+--set BRANCH_PREFIX=...`, or later the same way. Your first push after
+installing needs you: it adds `.sdlc/stop-paths`
 and `.sdlc/digest.py`, which are gate files. Approve it as a person:
 `git commit --amend --trailer 'Approved-by: <your name>'`, under a name
 that is not the commit's author (working alone, commit the install as
@@ -167,7 +173,7 @@ or inferred, so you can weigh it.
 
 What you can verify:
 
-- **The tools' behaviour.** More than 200 tests. Every gate in the kit
+- **The tools' behaviour.** More than 300 tests. Every gate in the kit
   is proven able to fail: each is shown clear on a good tree, breach on
   a planted defect and cannot-measure on a missing input.
 - **The hook and the digest, on your own repository, within the hour.**

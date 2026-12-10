@@ -57,6 +57,9 @@ Added:
   approving review from someone who wrote none of the stop-class commits.
   Tested against recorded API answers, not yet on a live host. Stop paths
   match in any case. The digest's `--prs` lists open pull requests.
+- **A starter list that is not empty.** `.sdlc/stop-paths` starts with the
+  brief and routines, CI workflows, migrations and `.env*`; `--set` fills
+  a placeholder still left in an existing file, token only.
 - **Fewer blanks, a measured share.** The standing-orders path defaults to
   `docs/standing-orders.md` with a stub, so the core install leaves two
   blanks; `--set NAME=VALUE` fills any. `--list-modules` shows each

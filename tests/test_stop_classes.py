@@ -15,6 +15,8 @@ import install
 from conftest import FIXTURES, GIT_ENV, KIT, git, make_repo, run_module
 
 TEST_CMD = "true"
+# The starter's active globs (decision 56).
+STARTER_GLOBS = ("AGENTS.md", "CLAUDE.md", ".claude/commands/*", ".github/workflows/*", "*migrations/*", ".env*")
 
 
 def push(repo, *args, approved=None):
@@ -229,10 +231,16 @@ def test_core_install_writes_the_stop_paths_starter_once_and_never_overwrites_it
     cp = run_install(kit, target)
     assert cp.returncode == 0 and "wrote      .sdlc/stop-paths" in cp.stdout
     text = (target / ".sdlc/stop-paths").read_text()
-    for example in ("# billing/*", "# migrations/*", "# .github/workflows/*", "# docs/public/*"):
+    for example in ("# billing/*", "# docs/public/*"):  # the examples stay commented out
         assert example in text.splitlines()
     assert "hook" in text and "digest" in text
-    assert install.active_globs(text) == []  # every example starts commented out
+    assert install.active_globs(text) == list(STARTER_GLOBS)  # decision 56: active defaults
+    lines = text.splitlines()
+    first = lines.index("AGENTS.md")
+    assert lines[first - 2:first] == [
+        "# On by default: the brief and routines (the human's), CI, schema changes",
+        "# and secrets. Harmless when a path is absent; delete any you do not want."]
+    assert all(len(line) <= 78 for line in lines)
     assert "unchanged  .sdlc/stop-paths" in run_install(kit, target).stdout
     (target / ".sdlc/stop-paths").write_text("billing/*\n")
     cp = run_install(kit, target, "--force")
@@ -284,8 +292,10 @@ def test_the_real_kit_installs_a_digest_that_runs(py_repo):
     assert cp.returncode == 0, cp.stdout + cp.stderr
     run = subprocess.run([sys.executable, "-I", ".sdlc/digest.py"], capture_output=True, text=True,
                          env=GIT_ENV, cwd=py_repo)
-    assert run.returncode == 0, run.stdout + run.stderr
-    assert "Needs you (0)" in run.stdout and "Landed (not re-verified here): 1 commit(s)" in run.stdout
+    # py_repo's first commit adds .github/workflows/ci.yml: a starter stop path (decision 56).
+    assert run.returncode == 1, run.stdout + run.stderr
+    assert "Needs you (1)" in run.stdout
+    assert "touches .github/workflows/ci.yml (stop path .github/workflows/*)" in run.stdout
 
 
 # ------------------------------------------------------------- CODEOWNERS
@@ -310,7 +320,7 @@ def test_codeowners_prints_a_line_per_active_glob_and_writes_nothing(tmp_path):
 def test_codeowners_with_no_active_globs_or_no_file_says_so(tmp_path):
     target = tmp_path / "repo"
     (target / ".sdlc").mkdir(parents=True)
-    (target / ".sdlc/stop-paths").write_text(install.STOP_PATHS_STARTER)
+    (target / ".sdlc/stop-paths").write_text("# billing/*\n\n# docs/public/*\n")
     cp = run_install(KIT, target, "--codeowners", "@dana")
     assert cp.returncode == 0 and "no active globs" in cp.stdout and "@dana" not in cp.stdout
     (target / ".sdlc/stop-paths").unlink()
@@ -346,3 +356,70 @@ def test_a_prose_install_with_nothing_to_count_is_still_cannot_measure(bare_repo
     (bare_repo / "AGENTS.md").write_text("# notes\n")
     g = run_module("sdlc", "gate", str(bare_repo), cwd=bare_repo)
     assert g.returncode == 2 and "skipped         edition" in g.stdout, g.stdout
+
+
+# ------------------------------------------------------------- round 9: the starter's active defaults
+
+def test_codeowners_prints_a_line_for_each_starter_glob(tmp_path):
+    target = tmp_path / "repo"
+    (target / ".sdlc").mkdir(parents=True)
+    (target / ".sdlc/stop-paths").write_text(install.STOP_PATHS_STARTER)
+    cp = run_install(KIT, target, "--codeowners", "@dana")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    owned = [l for l in cp.stdout.splitlines() if l.endswith(" @dana")]
+    assert owned == ["/AGENTS.md @dana", "/CLAUDE.md @dana", "/.claude/commands/ @dana",
+                     "/.github/workflows/ @dana", "*migrations/ @dana", "/.env* @dana"]
+    assert "6 stop path(s)" in cp.stdout and "check by hand" not in cp.stdout
+    assert "billing" not in cp.stdout and "docs/public" not in cp.stdout  # still commented out
+
+
+@pytest.mark.parametrize("path,glob", [
+    ("AGENTS.md", "AGENTS.md"), ("agents.md", "AGENTS.md"), ("CLAUDE.md", "CLAUDE.md"),
+    (".claude/commands/lane.md", ".claude/commands/*"), (".github/workflows/ci.yml", ".github/workflows/*"),
+    ("migrations/0001.sql", "*migrations/*"), ("db/migrations/0001.sql", "*migrations/*"),
+    ("app/schema_migrations/x/y.rb", "*migrations/*"), (".env", ".env*"), (".env.production", ".env*"),
+    ("docs/AGENTS.md", None), ("src/CLAUDE.md.bak", None), ("migrations.md", None), ("config/.env", None),
+    ("README.md", None), (".claude/settings.json", None),
+])
+def test_the_digest_and_pr_gate_match_the_starter_globs(path, glob):
+    from sdlc import digest
+    globs = install.active_globs(install.STOP_PATHS_STARTER)
+    assert next((g for g in globs if digest.matches(path, g)), None) == glob
+
+
+def _hook_repo(tmp_path):
+    """A repository on a bare remote with the kit's hook and the starter stop paths, approved on main."""
+    repo = make_repo(tmp_path / "app", {"README.md": "# app\n"}, remote=None)
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, env=GIT_ENV)
+    git(repo, "remote", "add", "origin", str(bare))
+    cp = run_install(KIT, repo, "--no-infer", "--hook", "--test-command", TEST_CMD)
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    assert "wrote      .sdlc/stop-paths" in cp.stdout
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Install the kit")
+    first = push(repo)  # touches AGENTS.md, CLAUDE.md, .claude/commands/* and the gate's own files
+    assert first.returncode != 0
+    # The hook names the first stop path it meets; the install commit was already a gate change.
+    assert "Install the kit  (gate change (changes .sdlc/digest.py, .sdlc/stop-paths); touches " in first.stderr
+    assert push(repo, approved="Dana").returncode == 0  # the first-push story is unchanged: one approval
+    return repo
+
+
+@pytest.mark.parametrize("path,glob", [
+    ("AGENTS.md", "AGENTS.md"), ("db/migrations/0002_add.sql", "*migrations/*"), ("migrations/1.sql",
+     "*migrations/*"), (".env.local", ".env*"), (".claude/commands/lane.md", ".claude/commands/*"),
+])
+def test_the_hook_blocks_a_starter_stop_path(tmp_path, path, glob):
+    repo = _hook_repo(tmp_path)
+    sha = commit(repo, f"Change {path}", {path: "changed\n"})
+    p = push(repo)
+    assert p.returncode != 0 and f"{sha} Change {path}  (touches {path} (stop path {glob}))" in p.stderr, p.stderr
+
+
+def test_the_hook_lets_a_nested_agents_md_and_ordinary_code_through(tmp_path):
+    repo = _hook_repo(tmp_path)
+    commit(repo, "Nested brief and code", {"docs/AGENTS.md": "x\n", "src/app.py": "x = 1\n",
+                                           "migrations.md": "notes\n", "config/.env": "A=1\n"})
+    p = push(repo)
+    assert p.returncode == 0, p.stderr
