@@ -1,0 +1,30 @@
+name: ci
+
+# The kit runs its own gates. A red or cannot-measure gate fails the run.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Kit gates
+        run: python scripts/kit_check.py
+      - name: Tests
+        run: python -m pytest -q
+      - name: Release zip matches a fresh build
+        run: python scripts/build_dist.py --check
