@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""install.py — drops the kit's CLAUDE.md + slash commands into a target repo.
+# SPDX-License-Identifier: MIT
+"""install.py: copy the kit's prose templates into a target repository.
 
-    python -m sdlc_kit.install <target-repo>          # idempotent
-    python -m sdlc_kit.install <target-repo> --force  # overwrite files that differ
-    ./install.sh <target-repo>                         # same thing, shell wrapper
+    python3 install.py <target-repo>           # idempotent
+    python3 install.py <target-repo> --force   # overwrite files that differ
+    ./install.sh <target-repo>                 # the same, shell wrapper
 
-Works from inside an unzipped kit with NO surrounding repo — it reads
-`templates/` sitting next to this file, not anything from the factory repo
-this kit was built from.
+What it copies, found by glob so new templates need no code change:
+  templates/*.md                   -> <target>/  (AGENTS.md, CLAUDE.md, ...)
+  templates/.claude/commands/*.md  -> <target>/.claude/commands/
 
-IDEMPOTENT: re-running with no changes writes nothing and says so. An
-existing file that is byte-identical to the template is left alone and
-reported unchanged; an existing file that DIFFERS is left alone and
-reported (never silently overwritten) unless `--force` is given. Each file
-is copied whole or not at all — no partial writes.
+It reads only the templates/ folder beside this file and makes no network
+call. Re-running with no changes writes nothing and says so. A file that is
+byte-identical is reported unchanged. A file that differs (you customised it)
+is left alone and reported, unless --force is given. It never deletes.
+
+This is the prose path. For the tool path (infer the repo, render a one-page
+AGENTS.md from rules as data, and grade it with the doctor), see adopt.py and
+sdlc/README.md. Both write AGENTS.md, so pick one owner for that file.
 """
 from __future__ import annotations
 
@@ -24,79 +28,81 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / "templates"
+SKIP_NAMES = {"README.md"}  # notes about the templates, not templates
+# Routines the kit renamed. Old copies in a target are reported, never deleted.
+RENAMED = {".claude/commands/sub-qb.md": ".claude/commands/coordinator.md"}  # kit-check: allow-retired-term
 
 
-def _template_files() -> list[Path]:
-    """CLAUDE.md and everything under .claude/commands/, relative to
-    templates/. Returns [] (never raises) when templates/ doesn't exist —
-    the sibling lane's kit/templates/ may not have shipped yet, and a
-    missing template directory is "nothing to install", not an error."""
-    if not TEMPLATES.is_dir():
+def template_files(templates: Path = TEMPLATES) -> list[Path]:
+    """Every installable template, sorted. [] when templates/ is absent."""
+    if not templates.is_dir():
         return []
-    out: list[Path] = []
-    claude_md = TEMPLATES / "CLAUDE.md"
-    if claude_md.is_file():
-        out.append(claude_md)
-    commands_dir = TEMPLATES / ".claude" / "commands"
-    if commands_dir.is_dir():
-        out.extend(sorted(p for p in commands_dir.rglob("*") if p.is_file()))
+    out = sorted(p for p in templates.glob("*.md") if p.is_file() and p.name not in SKIP_NAMES)
+    commands = templates / ".claude" / "commands"
+    if commands.is_dir():
+        out.extend(sorted(p for p in commands.glob("*.md") if p.is_file()))
     return out
 
 
-def install(target: Path, force: bool = False) -> dict:
-    """Copy template files into `target`.
+def install(target: Path, force: bool = False, templates: Path = TEMPLATES) -> dict:
+    """Copy template files into target.
 
-    Returns {'written': [...], 'skipped': [...], 'would_overwrite': [...]}
-    (paths relative to templates/), or {'note': str} when there is nothing
-    to install at all.
+    Returns {'written', 'unchanged', 'kept', 'renamed'} (paths relative to
+    templates/), plus 'note' when there is nothing to install.
     """
-    templates = _template_files()
-    if not templates:
-        return {"written": [], "skipped": [], "would_overwrite": [],
-                "note": f"no templates found under {TEMPLATES} — nothing to install "
-                        "(templates/ is owned by a sibling build and may not have "
-                        "shipped in this kit yet)"}
-
+    result = {"written": [], "unchanged": [], "kept": [], "renamed": []}
+    files = template_files(templates)
+    if not files:
+        result["note"] = f"no templates found under {templates}; nothing to install"
+        return result
     target = Path(target)
-    written, skipped, would_overwrite = [], [], []
-    for src in templates:
-        rel = src.relative_to(TEMPLATES)
+    if not target.is_dir():
+        result["note"] = f"{target} is not a directory; nothing installed"
+        return result
+    for src in files:
+        rel = src.relative_to(templates)
         dest = target / rel
         if dest.exists():
             if dest.is_file() and filecmp.cmp(src, dest, shallow=False):
-                skipped.append(str(rel))
+                result["unchanged"].append(str(rel))
                 continue
             if not force:
-                would_overwrite.append(str(rel))
+                result["kept"].append(str(rel))
                 continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dest)
-        written.append(str(rel))
-
-    return {"written": written, "skipped": skipped, "would_overwrite": would_overwrite}
+        tmp = dest.with_name(dest.name + ".sdlc-tmp")
+        shutil.copyfile(src, tmp)
+        tmp.replace(dest)  # whole file or nothing
+        result["written"].append(str(rel))
+    shipped = {str(p.relative_to(templates)) for p in files}
+    for old, new in RENAMED.items():
+        if (target / old).exists() and new in shipped:
+            result["renamed"].append((old, new))
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("target", type=Path, help="path to the repo to install into")
-    ap.add_argument("--force", action="store_true",
-                     help="overwrite existing files that differ from the template")
+    first, _, rest = __doc__.partition("\n")
+    ap = argparse.ArgumentParser(prog="install.py", description=first, epilog=rest,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("target", type=Path, help="path to the repository to install into")
+    ap.add_argument("--force", action="store_true", help="overwrite existing files that differ from the template")
     args = ap.parse_args(argv)
 
-    result = install(args.target, force=args.force)
-    if "note" in result:
-        print(result["note"])
-        return 0
-
-    for w in result["written"]:
+    r = install(args.target, force=args.force)
+    if "note" in r:
+        print(f"install: {r['note']}")
+        return 1 if "not a directory" in r["note"] else 0
+    for w in r["written"]:
         print(f"  wrote      {w}")
-    for s in result["skipped"]:
-        print(f"  unchanged  {s}  (already installed, identical)")
-    for d in result["would_overwrite"]:
-        print(f"  SKIPPED    {d}  (exists and differs — rerun with --force to overwrite)")
-    print(f"install: {len(result['written'])} written, {len(result['skipped'])} unchanged, "
-          f"{len(result['would_overwrite'])} left alone (differs, no --force)")
+    for s in r["unchanged"]:
+        print(f"  unchanged  {s}")
+    for k in r["kept"]:
+        print(f"  kept       {k}  (yours differs; re-run with --force to overwrite)")
+    for old, new in r["renamed"]:
+        print(f"  note       {old} is now {new}; the old file was left in place")
+    print(f"install: {len(r['written'])} written, {len(r['unchanged'])} unchanged, "
+          f"{len(r['kept'])} kept (differs, no --force)")
     return 0
 
 
