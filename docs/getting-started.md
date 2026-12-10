@@ -36,8 +36,10 @@ does two things:
    `pyproject.toml`, `package.json`, a `Makefile`, `Cargo.toml` or
    `go.mod`. It prints each value with its source. It fills only files
    it is newly writing, never one you changed. `--no-infer` skips this.
-2. **Lists what is left.** The core has six placeholders, so a default
-   install leaves three or fewer. The table at the end of this page
+2. **Lists what is left.** The core has six placeholders; a default
+   install fills four (the standing-orders path defaults to
+   `docs/standing-orders.md`, with a stub written there) and leaves two.
+   `--set NAME=VALUE` fills any of them. The table at the end of this page
    explains each.
 
 Other options:

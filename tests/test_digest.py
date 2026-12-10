@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from conftest import GIT_ENV, KIT, git, make_repo, run_module
-from sdlc.digest import digest, matches, overlay_stop_paths
+from sdlc.digest import digest, matches, overlay_stop_paths, percent, report, routed_line
 from sdlc.render import load_overlay
 
 
@@ -50,7 +50,10 @@ def test_flags_stop_class_trailers_and_groups_the_rest_by_author(landed):
     assert "  Lin (2)" in out[rest:] and "  Ada (1)" in out[rest:]
     assert "Add the cart page" in out[rest:]
     assert "digest: breach: 1 commit(s) need you" in out
-    assert "Review load saved by this digest: unmeasured." in out
+    # 1 of the 4 landed commits is routed to a person; no remote, so no branch count
+    routed = "Routed to you: 1 of 4 commit(s) landed (25%); branches waiting: not read"
+    assert routed in out and out.index(routed) > rest
+    assert out.index(routed) < out.index("Review load saved: unmeasured. The routed share above is measured")
     assert "green" not in out.lower()
 
 
@@ -202,7 +205,7 @@ def test_the_installed_copy_runs_from_the_target_with_no_kit(installed):
     assert "touches db/migrations/0002_refunds.sql (stop path db/*)" in needs
     assert approved.startswith("1)") and "Change the price table" in approved and "approved by Dana" in approved
     assert "Landed (not re-verified here)" in out and "green" not in out.lower()
-    assert "Review load saved by this digest: unmeasured." in out
+    assert "Routed to you: 2 of 5 commit(s) landed (40%)" in out and "Review load saved: unmeasured." in out
     assert run_copy(repo, "--help").stdout.startswith("usage: python3 .sdlc/digest.py")
 
 
@@ -219,3 +222,51 @@ def test_the_installed_copy_reports_a_since_ref_off_the_first_parent_chain(insta
     assert cp.returncode == 2 and "not on the first-parent chain of main" in cp.stdout
     first_parent = git(repo, "rev-parse", "--short", "HEAD~1").strip()
     assert run_copy(repo, "--since", first_parent).returncode in (0, 1)
+
+
+# ------------------------------------------------------------- round 7: the routed share
+
+
+def test_percent_is_a_whole_number_or_n_a():
+    assert percent(0, 0) == "n/a" and percent(3, 0) == "n/a"
+    assert percent(0, 5) == "0%" and percent(5, 5) == "100%"
+    assert percent(1, 3) == "33%" and percent(2, 3) == "67%" and percent(1, 8) == "13%"  # half rounds up
+
+
+def test_routed_line_counts_needs_you_of_landed_and_flagged_of_waiting():
+    d = {"commits": list(range(7)), "needs": [1, 2], "waiting": [{"needs": [1]}, {"needs": []}, {"needs": []}]}
+    assert routed_line(d) == "Routed to you: 2 of 7 commit(s) landed (29%); 1 of 3 branch(es) waiting."
+    d = {"commits": [], "needs": [], "waiting": []}
+    assert routed_line(d) == "Routed to you: 0 of 0 commit(s) landed (n/a); 0 of 0 branch(es) waiting."
+    d = {"commits": [], "needs": [], "waiting": None}
+    assert "(n/a); branches waiting: not read" in routed_line(d)
+
+
+def test_a_window_with_nothing_landed_reads_n_a(landed):
+    repo, _ = landed
+    head = git(repo, "rev-parse", "HEAD").strip()
+    d = digest(repo, since=head)
+    assert d["state"] == "clear" and d["commits"] == []
+    out = report(d)
+    assert "Routed to you: 0 of 0 commit(s) landed (n/a)" in out
+    lines = out.splitlines()
+    assert lines[-2].startswith("Review load saved: unmeasured.") and lines[-3].startswith("Routed to you:")
+
+
+def test_the_routed_share_counts_waiting_branches(landed, tmp_path):
+    repo, base = landed
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, env=GIT_ENV)
+    git(repo, "remote", "add", "origin", str(bare))
+    git(repo, "push", "-q", "origin", "main")
+    for name, msg, files in (("lane-a", "Rotate the key\n\nStop-Class: secrets\n", {"k.txt": "k\n"}),
+                             ("lane-b", "Tidy the docs", {"docs/more.md": "m\n"})):
+        git(repo, "checkout", "-q", "-b", name, "main")
+        commit(repo, "Ada", msg, files)
+        git(repo, "push", "-q", "origin", name)
+    git(repo, "checkout", "-q", "main")
+    git(repo, "fetch", "-q", "origin")
+    cp = run_module("sdlc", "digest", str(repo), "--since", base, cwd=repo)
+    assert "Routed to you: 1 of 4 commit(s) landed (25%); 1 of 2 branch(es) waiting." in cp.stdout, cp.stdout
+    cp = run_module("sdlc", "digest", str(repo), "--since", base, "--no-branches", cwd=repo)
+    assert "(25%); branches waiting: not read" in cp.stdout

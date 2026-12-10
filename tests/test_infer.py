@@ -110,3 +110,16 @@ def test_test_command_names_the_python_on_path(py_repo, monkeypatch):
     both = {"python": "/usr/bin/python", "python3": "/usr/bin/python3"}
     monkeypatch.setattr(mod.shutil, "which", lambda name: both.get(name))
     assert infer(py_repo)["test_command"].value == "python -m pytest"
+
+
+def test_standing_orders_path_defaults_unless_agents_md_holds_a_value(tmp_path):
+    from sdlc.infer import infer_standing_orders_path
+    v = infer_standing_orders_path(tmp_path)
+    assert (v.value, v.source) == ("docs/standing-orders.md", "default")
+    slot = "{" + "{STANDING_ORDERS_PATH}" + "}"
+    (tmp_path / "AGENTS.md").write_text(f"- Standing orders live at: {slot}\n")
+    assert infer_standing_orders_path(tmp_path).source == "default"  # an unfilled slot is no value
+    (tmp_path / "AGENTS.md").write_text("# x\n\n- Standing orders live at: `ops/orders.md`\n")
+    v = infer_standing_orders_path(tmp_path)
+    assert v.value == "ops/orders.md" and "from AGENTS.md" in v.source
+    assert "standing_orders_path" not in infer(tmp_path)  # adopt's record is unchanged

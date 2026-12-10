@@ -51,16 +51,19 @@ Waiting to land (3 branch(es); 1 needs you)
              origin/lane/tests    1 ahead, last by lane-tests, 20 min ago
 Landed (not re-verified here) (37 commit(s), 4 author(s))
   lane-parser (14)   lane-tests (11)   lane-docs (8)   you (4)
-Review load saved by this digest: unmeasured.
+Routed to you: 1 of 39 commit(s) landed (3%); 1 of 3 branch(es) waiting.
+Review load saved: unmeasured. The routed share above is measured; ...
 ```
 
-Two honest limits. The hook stops mistakes, not a determined agent: an
-agent can write the trailer or skip the hook. If your agents open pull
-requests, back the hook with CODEOWNERS on the same paths and branch
-protection; `./install.sh <repo> --codeowners @you` prints the lines, and
-[getting started](docs/getting-started.md) has the recipe. And how much
-human review all this saves has not been measured. Measure it on your own
-repository first.
+Honest limits. The hook stops mistakes, not a determined agent: an agent
+can write a trailer under a name not its own, or skip the hook. It tests
+the tip, and a weakened test passes. If your agents open pull requests,
+back the hook with CODEOWNERS on the same paths and branch protection;
+`./install.sh <repo> --codeowners @you` prints the lines, and [getting
+started](docs/getting-started.md) has the recipe. The digest reads
+branches, not pull requests. And how much human review all this saves has
+not been measured: the digest prints the share of commits it routed to
+you, so measure it on your own repository against what you read today.
 
 ## Quick start
 
@@ -93,13 +96,15 @@ inferred (filled only in files written now; existing files are never edited):
   DEFAULT_BRANCH  main               from local branches
   TEST_CMD        python3 -m pytest  from pyproject.toml [tool.pytest]
   wrote      AGENTS.md, CLAUDE.md, .sdlc/digest.py, .sdlc/stop-paths
+  wrote      docs/standing-orders.md  (the standing-orders stub)
   wrote      .claude/commands/coordinator.md   (and end-of-day.md, lane.md)
   wrote      docs/ai-native-sdlc/getting-started.md   (and the other guides)
-3 placeholders to fill (each is explained in docs/ai-native-sdlc/getting-started.md):
-  {{BRAKE_LOCATION}}  {{BRANCH_PREFIX}}  {{STANDING_ORDERS_PATH}}
+2 placeholders to fill (each is explained in docs/ai-native-sdlc/getting-started.md):
+  {{BRAKE_LOCATION}}  {{BRANCH_PREFIX}}
 ```
 
-The installer fills the three placeholders it can infer and lists the
+The installer fills the four placeholders it can infer (or that you give
+with `--set NAME=VALUE`), writes a standing-orders stub, and lists the
 rest. `--check` writes nothing and fails while any is unfilled; put it in
 CI. It never overwrites a file you changed without `--force`.
 
@@ -145,7 +150,9 @@ into `AGENTS.md` from `sdlc/rules/upstream.yaml` plus your
 `.sdlc/overlay.yaml`, and `python3 -m sdlc doctor <repo>` checks it in
 three states. Your team edits the overlay and re-runs adopt, never
 `AGENTS.md`. Adopt prints a diff and writes nothing until you say yes.
-See [sdlc/README.md](sdlc/README.md).
+It gives you the rules page only: add the hook and digest with
+`./install.sh <repo> --hook`; the routines and guides come with the prose
+path. See [sdlc/README.md](sdlc/README.md).
 
 ## Why believe it
 

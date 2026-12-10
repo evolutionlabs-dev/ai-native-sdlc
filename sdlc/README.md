@@ -81,7 +81,7 @@ An approval names the author when it equals the author's name or email (trimmed,
 
 `--since` must be a commit on the branch's first-parent chain. A commit that reached the branch through a merge gets a message saying so, naming the merge to pass instead.
 
-Exit 0 clear (nothing needs you), 1 breach (a commit needs you, or a branch waiting to land is flagged), 2 cannot-measure (no git, not a repository, no default branch, a bad or off-chain REF, or a stop-paths source it cannot read). Read-only; git is called only with local, read-only subcommands. Review load saved by this digest: unmeasured. The coordinator's end-of-day routine runs it.
+Exit 0 clear (nothing needs you), 1 breach (a commit needs you, or a branch waiting to land is flagged), 2 cannot-measure (no git, not a repository, no default branch, a bad or off-chain REF, or a stop-paths source it cannot read). Read-only; git is called only with local, read-only subcommands. It prints the share of commits it routed to you, which is measured; review load saved is not. The coordinator's end-of-day routine runs it.
 
 ## infer
 

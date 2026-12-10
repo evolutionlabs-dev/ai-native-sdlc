@@ -59,8 +59,15 @@ States and exit codes:
   2  cannot-measure  no git, not a repository, no default branch, a bad
                      REF, or a stop-paths source that cannot be read
 
-Review load saved by this digest: unmeasured. The digest shows what a
-person would otherwise have to find; it does not measure that load.
+After the sections it prints the routed share, which it does measure:
+
+  Routed to you: K of N commit(s) landed (P%); K2 of M branch(es) waiting.
+
+K is the commits under "Needs you", N every commit that landed in the
+window, P the whole-number percentage ("n/a" when N is 0); K2 is the
+branches waiting to land that are flagged "needs you", of M waiting. Review
+load saved: unmeasured. The routed share is measured; compare it with how
+many commits a person read before the digest.
 """
 from __future__ import annotations
 
@@ -509,6 +516,24 @@ def digest(root: Path, since: str | None = None, extra_stop_paths: list[str] | N
 
 # ---------------------------------------------------------------- report
 
+def percent(k: int, n: int) -> str:
+    """k of n as a whole-number percentage ("33%"), or "n/a" when n is 0."""
+    if n <= 0:
+        return "n/a"
+    return f"{(200 * k + n) // (2 * n)}%"  # rounds half up, in integers
+
+
+def routed_line(d: dict) -> str:
+    """The share of what landed, and of what waits, that the digest routes to a person."""
+    k, n = len(d["needs"]), len(d["commits"])
+    line = f"Routed to you: {k} of {n} commit(s) landed ({percent(k, n)})"
+    waiting = d.get("waiting")
+    if waiting is None:
+        return line + "; branches waiting: not read (--no-branches, or no remote)."
+    k2 = sum(1 for b in waiting if b["needs"])
+    return line + f"; {k2} of {len(waiting)} branch(es) waiting."
+
+
 def _line(c: Commit) -> str:
     return f"{c.short}  {c.subject}" + ("  (merge)" if c.merge else "")
 
@@ -606,7 +631,9 @@ def report(d: dict) -> str:
         for c in by[author]:
             out.append(f"    {_line(c)}")
     out.append("")
-    out.append("Review load saved by this digest: unmeasured.")
+    out.append(routed_line(d))
+    out.append("Review load saved: unmeasured. The routed share above is measured; compare it with how "
+               "many commits you read before.")
     out.append(f"digest: {d['state']}: {d['reason']}")
     return "\n".join(out)
 

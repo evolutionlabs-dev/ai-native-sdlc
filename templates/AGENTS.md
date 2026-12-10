@@ -67,7 +67,8 @@ Why: shared git state turns small slips into silent data loss.
 2. **One named branch per agent,** under `{{BRANCH_PREFIX}}/`. Never delete a
    merged branch.
 3. **The index is shared.** Commit by explicit path, never "everything".
-4. **Never amend a commit on a shared branch.** Add a new one.
+4. **Never amend a commit on a shared branch.** Add a new one. (A human's
+   `Approved-by:` goes on before the push.)
 5. **A red build is often not yours.** Check what you touched before you fix
    anything.
 
@@ -116,8 +117,8 @@ With more than one agent, one session is **the coordinator**; the others are
 - **The coordinator holds the human dialogue; lanes never talk to the human.**
 - **A lane proposes, the coordinator admits:** it re-runs what matters,
   commits and pushes.
-- **Only the push is serial.** A second push while a verdict is in flight
-  cancels the first.
+- **Only the push is serial.** A second push while a verdict (a test run)
+  is in flight cancels the first.
 
 Past a few lanes, add the fleet module.
 

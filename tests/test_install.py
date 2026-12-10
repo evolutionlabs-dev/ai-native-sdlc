@@ -193,7 +193,54 @@ def test_list_modules_names_what_each_adds_and_when(tmp_path):
     assert cp.returncode == 0, cp.stdout + cp.stderr
     assert "2 modules" in cp.stdout
     assert "Adds: the done rules." in cp.stdout and "You need it when: your changes run in production." in cp.stdout
-    assert "Routines: morning, ship-and-verify" in cp.stdout and "Routines: none" in cp.stdout
+    assert "routines: morning, ship-and-verify" in cp.stdout and "routines: none" in cp.stdout
+    # done's brief holds DONE_FLOOR; its routines hold DEFAULT_BRANCH, which the core already holds
+    assert "  done: 1 blank (0 are tools you build)" in cp.stdout
+    assert "  fleet: 0 blanks (0 are tools you build)" in cp.stdout
+
+
+def test_brief_line_reads_a_wrapped_paragraph():
+    sys.path.insert(0, str(KIT))
+    import install
+    text = "# Module: x\n\n**Adds:** one\nand two.\n\n**You need it when:** three\nfour.\n## H\n"
+    assert install.brief_line(text, "Adds") == "one and two."
+    assert install.brief_line(text, "You need it when") == "three four."
+    assert install.brief_line("**Adds:** solo\n**You need it when:** x\n", "Adds") == "solo"
+
+
+def test_list_modules_counts_blanks_and_tools_from_the_module_files(tmp_path):
+    kit = fake_kit(tmp_path)
+    d = kit / "templates/modules/done"
+    (d / "commands/morning.md").write_text(f"# morning\n\nRun `{ph('QUEUE_BOARD_CMD')}` on {ph('DEFAULT_BRANCH')}, "
+                                           f"then `{ph('DONE_TRACKER_CMD')}` and `{ph('QUEUE_BOARD_CMD')}`.\n")
+    (d / "brief.md").write_text((d / "brief.md").read_text() + f"See {ph('DEPLOY_HEALTH_PATH')}.\n")
+    cp = run(kit, "--list-modules")
+    # DONE_FLOOR, DEPLOY_HEALTH_PATH, DONE_TRACKER_CMD, QUEUE_BOARD_CMD: 4 distinct, 2 of them *_CMD
+    assert "  done: 4 blanks (2 are tools you build)" in cp.stdout, cp.stdout
+
+
+def test_list_modules_counts_match_the_real_module_files():
+    import re
+    sys.path.insert(0, str(KIT))
+    import install
+    pat = re.compile(re.escape(OPEN) + r"([A-Z][A-Z0-9_]*)" + re.escape(CLOSE))
+    core = set()
+    for f in install.template_files():
+        core |= set(pat.findall(f.read_text()))
+    cp = subprocess.run([sys.executable, str(KIT / "install.py"), "--list-modules"], capture_output=True, text=True)
+    assert cp.returncode == 0
+    for d in sorted((KIT / "templates/modules").iterdir()):
+        if not (d / "brief.md").is_file():
+            continue
+        found = set()
+        for f in [d / "brief.md", *sorted(d.glob("commands/*.md"))]:
+            found |= set(pat.findall(f.read_text()))
+        blanks = found - core
+        tools = [b for b in blanks if b.endswith("_CMD")]
+        n, t = len(blanks), len(tools)
+        want = (f"  {d.name}: {n} blank{'' if n == 1 else 's'} "
+                f"({t} {'is a tool' if t == 1 else 'are tools'} you build)")
+        assert want in cp.stdout, d.name
 
 
 def test_with_installs_modules_and_rewrites_only_the_block(tmp_path):
@@ -280,8 +327,10 @@ def test_inference_fills_new_files_only_and_names_each_source(tmp_path):
     (target / ".claude/commands/lane.md").write_text(f"# ours\n\n{ph('DEFAULT_BRANCH')}\n")
     cp = run(kit, target)
     assert cp.returncode == 0, cp.stdout + cp.stderr
-    assert "PROJECT_NAME    widget-app" in cp.stdout and "from pyproject.toml" in cp.stdout
-    assert "DEFAULT_BRANCH  main" in cp.stdout and "from local branches" in cp.stdout
+    flat = " ".join(cp.stdout.split())  # the value column widens to the longest name
+    assert "PROJECT_NAME widget-app from pyproject.toml" in flat
+    assert "DEFAULT_BRANCH main from local branches" in flat
+    assert "STANDING_ORDERS_PATH docs/standing-orders.md default" in flat
     assert "TEST_CMD" in cp.stdout and "-m pytest" in cp.stdout and "tests/ holds test_*.py files" in cp.stdout
     text = (target / "AGENTS.md").read_text()
     assert text.startswith("# widget-app\n") and "Merge to main." in text and "-m pytest`" in text
@@ -297,8 +346,9 @@ def test_no_infer_and_unconfident_values_leave_placeholders(tmp_path):
     kit = modules_kit(tmp_path, with_sdlc=True)
     target = make_repo(tmp_path / "plain", {"README.md": "# x\n"}, remote=None)
     cp = run(kit, target)
-    assert "PROJECT_NAME    not filled" in cp.stdout and "only the directory name" in cp.stdout
-    assert "TEST_CMD        not filled" in cp.stdout
+    flat = " ".join(cp.stdout.split())
+    assert "PROJECT_NAME not filled only the directory name" in flat
+    assert "TEST_CMD not filled" in flat
     assert ph("PROJECT_NAME") in (target / "AGENTS.md").read_text()
     other = make_repo(tmp_path / "other", {"pyproject.toml": '[project]\nname = "w"\n'}, remote=None)
     cp = run(kit, other, "--no-infer")
@@ -362,3 +412,133 @@ def test_hook_refused_without_a_test_command_or_a_repository(tmp_path):
     plain.mkdir()
     cp = run(kit, plain, "--hook", "--test-command", "true")
     assert cp.returncode == 1 and "not a git repository" in cp.stdout
+
+
+# ------------------------------------------------------------- round 7: the standing-orders stub, --set
+
+ORDERS = "docs/standing-orders.md"
+
+
+def orders_kit(tmp_path, stub=True):
+    """A fake kit whose core brief holds the standing-orders slot, plus the stub template."""
+    kit = modules_kit(tmp_path, with_sdlc=True)
+    agents = kit / "templates/AGENTS.md"
+    agents.write_text(agents.read_text() + f"\n- Standing orders live at: {ph('STANDING_ORDERS_PATH')}\n")
+    if stub:
+        shutil.copy(KIT / "templates/standing-orders.md", kit / "templates")
+    return kit
+
+
+def test_the_stub_template_is_short_wrapped_and_says_what_it_must():
+    text = (KIT / "templates/standing-orders.md").read_text()
+    lines = text.splitlines()
+    assert len(lines) < 25 and all(len(line) <= 80 for line in lines)
+    assert lines[0].startswith("# ")
+    flat = " ".join(text.split())
+    assert ("Standing orders are what the human has decided once and for all; agents read them before "
+            "acting.") in flat
+    assert "never invents or changes one" in flat
+    orders = text.index("## Orders")
+    stop = text.index("## Stop paths")
+    between = text[orders:stop]
+    assert "<!--" in between and "-->" in between  # one commented example, no live order
+    assert not [l for l in between.split("-->")[1].splitlines() if l.strip()]
+    assert "see .sdlc/stop-paths" in text[stop:].lower()
+    assert OPEN not in text
+
+
+def test_the_stub_is_written_once_by_default_and_never_overwritten(tmp_path):
+    kit = orders_kit(tmp_path)
+    target = make_repo(tmp_path / "app", {"README.md": "# app\n"}, remote=None)
+    cp = run(kit, target)
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    assert "STANDING_ORDERS_PATH" in cp.stdout and f"{ORDERS}" in cp.stdout and "default" in cp.stdout
+    assert f"wrote      {ORDERS}  (the standing-orders stub" in cp.stdout
+    stub = target / ORDERS
+    assert stub.read_text() == (KIT / "templates/standing-orders.md").read_text()
+    assert f"Standing orders live at: {ORDERS}" in (target / "AGENTS.md").read_text()
+    assert not (target / "standing-orders.md").exists()  # the stub is not a root template
+    stub.write_text("# Our orders\n\n- 2026-01-01: ship on Tuesdays.\n")
+    for extra in ((), ("--force",)):
+        cp = run(kit, target, *extra)
+        assert cp.returncode == 0, cp.stdout
+        assert f"unchanged  {ORDERS}  (your standing orders; never overwritten" in cp.stdout
+        assert stub.read_text() == "# Our orders\n\n- 2026-01-01: ship on Tuesdays.\n"
+
+
+def test_an_explicit_value_with_an_existing_file_writes_nothing(tmp_path):
+    kit = orders_kit(tmp_path)
+    target = make_repo(tmp_path / "app", {"ops/orders.md": "# ours\n"}, remote=None)
+    cp = run(kit, target, "--set", "STANDING_ORDERS_PATH=ops/orders.md")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    assert "from --set" in cp.stdout
+    assert "Standing orders live at: ops/orders.md" in (target / "AGENTS.md").read_text()
+    assert (target / "ops/orders.md").read_text() == "# ours\n"
+    assert "unchanged  ops/orders.md" in cp.stdout and "wrote      ops/orders.md" not in cp.stdout
+    assert not (target / ORDERS).exists()  # the default is not used either
+
+
+def test_an_explicit_value_writes_the_stub_where_it_points(tmp_path):
+    kit = orders_kit(tmp_path)
+    target = make_repo(tmp_path / "app", {"README.md": "# app\n"}, remote=None)
+    cp = run(kit, target, "--no-infer", "--set", "STANDING_ORDERS_PATH=ops/orders.md",
+             "--set", "BRAKE_LOCATION=ops/brake")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    assert (target / "ops/orders.md").is_file() and not (target / ORDERS).exists()
+    assert "--set values still apply" in cp.stdout
+
+
+def test_no_stub_when_the_slot_is_not_filled_now(tmp_path):
+    kit = orders_kit(tmp_path)
+    target = make_repo(tmp_path / "app", {"README.md": "# app\n"}, remote=None)
+    cp = run(kit, target, "--no-infer")
+    assert cp.returncode == 0 and not (target / ORDERS).exists()
+    assert "STANDING_ORDERS_PATH" in cp.stdout.split("placeholders to fill")[1]
+    (target / "AGENTS.md").unlink()
+    (target / "AGENTS.md").write_text("# ours\n")  # kept: nothing filled, so no stub
+    cp = run(kit, target)
+    assert "kept       AGENTS.md" in cp.stdout and not (target / ORDERS).exists()
+
+
+def test_an_existing_value_in_agents_md_wins_over_the_default(tmp_path):
+    kit = orders_kit(tmp_path)
+    target = make_repo(tmp_path / "app", {"AGENTS.md": "# ours\n\n- Standing orders live at: rules/ORDERS.md\n"},
+                       remote=None)
+    cp = run(kit, target, "--force")
+    assert cp.returncode == 0, cp.stdout
+    assert "rules/ORDERS.md" in cp.stdout and "from AGENTS.md" in cp.stdout
+    assert (target / "rules/ORDERS.md").is_file() and not (target / ORDERS).exists()
+
+
+def test_a_value_that_is_not_a_path_inside_the_target_writes_no_stub(tmp_path):
+    kit = orders_kit(tmp_path)
+    for i, bad in enumerate(("https://wiki.example.com/orders", "../outside.md", "/etc/orders.md", "the wiki")):
+        target = make_repo(tmp_path / f"app{i}", {"README.md": "# app\n"}, remote=None)
+        cp = run(kit, target, "--set", f"STANDING_ORDERS_PATH={bad}")
+        assert cp.returncode == 0, cp.stdout
+        assert "no standing-orders stub written" in cp.stdout, bad
+    assert not (tmp_path / "outside.md").exists()
+
+
+def test_set_rejects_a_malformed_value_and_check(tmp_path):
+    kit = orders_kit(tmp_path)
+    target = make_repo(tmp_path / "app", {"README.md": "# app\n"}, remote=None)
+    for bad in ("lowercase=x", "NOVALUE", "NAME="):
+        cp = run(kit, target, "--set", bad)
+        assert cp.returncode == 2 and "NAME=VALUE" in cp.stderr, bad
+    cp = run(kit, target, "--check", "--set", "BRAKE_LOCATION=x")
+    assert cp.returncode == 2 and "--set" in cp.stderr
+    assert not (target / "AGENTS.md").exists()
+
+
+def test_the_real_core_install_leaves_two_blanks(tmp_path):
+    target = make_repo(tmp_path / "widget", {"pyproject.toml": '[project]\nname = "widget"\n',
+                                             "tests/test_a.py": "def test_a():\n    assert True\n"}, remote=None)
+    cp = subprocess.run([sys.executable, str(KIT / "install.py"), str(target)], capture_output=True, text=True,
+                        env=GIT_ENV)
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    assert "2 placeholders to fill" in cp.stdout, cp.stdout
+    tail = cp.stdout.split("2 placeholders to fill")[1]
+    assert [l.split()[0] for l in tail.splitlines() if l.strip().startswith(OPEN)] == [
+        ph("BRAKE_LOCATION"), ph("BRANCH_PREFIX")]
+    assert (target / ORDERS).is_file() and f"wrote      {ORDERS}" in cp.stdout

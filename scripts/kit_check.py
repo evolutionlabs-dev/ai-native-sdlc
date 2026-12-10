@@ -429,6 +429,9 @@ def _path_candidates(root: Path, src: Path, r: str, path_part: str, backticked: 
         # Prose names files by their path in the kit or in an installed
         # repository; a bare routine name means its routine file.
         cands += [root / path_part, templates / path_part]
+        if path_part == "docs/standing-orders.md":
+            # install.py writes templates/standing-orders.md there as a stub.
+            cands.append(templates / "standing-orders.md")
         if "/" not in path_part:
             cands.append(templates / ".claude" / "commands" / path_part)
             cands += sorted((root / MODULES_DIR).glob("*/commands/" + path_part))

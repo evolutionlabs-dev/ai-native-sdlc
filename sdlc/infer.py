@@ -305,6 +305,25 @@ def infer_branch_prefix(root: Path, default: Value) -> Value:
                  reason=f"no prefix shared by two or more of {len(names)} non-default branches")
 
 
+STANDING_ORDERS_DEFAULT = "docs/standing-orders.md"
+_ORDERS_LINE_RE = re.compile(r"^- Standing orders live at:[ \t]*(.*?)[ \t]*$", re.M)
+
+
+def infer_standing_orders_path(target: str | Path) -> Value:
+    """Where the standing orders live: the value already in the target's
+    AGENTS.md overlay line, else the default (docs/standing-orders.md).
+
+    Not one of KEYS: only the prose installer fills this slot, so adopt.py's
+    record of inferred values does not change.
+    """
+    m = _ORDERS_LINE_RE.search(_read(Path(target) / "AGENTS.md"))
+    if m:
+        v = m.group(1).strip().strip("`").strip()
+        if v and "{" + "{" not in v:
+            return Value("standing_orders_path", v, "from AGENTS.md (its existing value)")
+    return Value("standing_orders_path", STANDING_ORDERS_DEFAULT, "default")
+
+
 def infer(target: str | Path) -> dict[str, Value]:
     target = Path(target)
     root_v = infer_root(target)

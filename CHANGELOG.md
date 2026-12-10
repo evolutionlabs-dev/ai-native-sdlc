@@ -51,7 +51,12 @@ Added:
   branch as well as the working copy; an approval from the commit's own
   author does not count. A push that rewrites or deletes the default
   branch is blocked by what it does, until a person other than the author
-  approves it. `--hook` also works on a repository adopted with
+  approves it.
+- **Fewer blanks, a measured share.** The standing-orders path defaults to
+  `docs/standing-orders.md` with a stub, so the core install leaves two
+  blanks; `--set NAME=VALUE` fills any. `--list-modules` shows each
+  module's blanks and tools to build. The digest prints the share of
+  commits it routed to you. `--hook` also works on a repository adopted with
   `adopt.py`.
 - **The core-size gate.** `kit_check` fails if the core brief passes 10
   KB or 6 distinct placeholders, and any template line passes 80

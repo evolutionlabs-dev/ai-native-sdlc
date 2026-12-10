@@ -7,6 +7,7 @@
     ./install.sh <target-repo> --all                # add every module
     ./install.sh --list-modules                     # what each module adds
     ./install.sh <target-repo> --hook               # write a pre-push hook
+    ./install.sh <target-repo> --set NAME=VALUE     # fill a placeholder yourself
     ./install.sh <target-repo> --check              # write nothing; fail while placeholders remain
     ./install.sh <target-repo> --codeowners @you    # write nothing; print CODEOWNERS lines
     ./install.sh <target-repo> --commands-dir <dir> # routines where another tool looks
@@ -30,6 +31,10 @@ What it copies, found by glob so new files need no code change:
   sdlc/digest.py                   -> <target>/.sdlc/digest.py  (run it as
                                       `python3 .sdlc/digest.py [--since REF]`
                                       from the target's root; stdlib only)
+  templates/standing-orders.md     -> <target>/<STANDING_ORDERS_PATH>  (a
+                                      stub, only when the installer fills
+                                      that slot now and the file is absent;
+                                      never overwritten, even with --force)
 
 .sdlc/digest.py carries a stamp line with the sha256 of the kit's file. A
 copy that still matches its stamp is the kit's, and a newer kit updates it;
@@ -45,7 +50,11 @@ Inference: it reads the target (through sdlc/infer.py beside this file) and
 fills PROJECT_NAME, DEFAULT_BRANCH and TEST_CMD, but only when the value is
 found with confidence, and only in files it is writing now. It never edits an
 existing file to fill a value. Each value is printed with its source.
---no-infer turns this off.
+STANDING_ORDERS_PATH is the value already in the target's AGENTS.md, else
+docs/standing-orders.md (source "default"). --no-infer turns this off.
+--set NAME=VALUE (repeatable) fills any placeholder with your value, ahead of
+inference and with --no-infer too; --set TEST_CMD=... also names the hook's
+test command.
 
 Hook: --hook writes a pre-push hook (POSIX sh, mode 0755). The hook needs
 no kit and no pip. Cheapest check first:
@@ -131,6 +140,10 @@ DOCS_DEST = "docs/ai-native-sdlc"
 MODULES_DEST = DOCS_DEST + "/modules"
 GUIDE = DOCS_DEST + "/getting-started.md"
 SKIP_NAMES = {"README.md"}  # notes about the templates, not templates
+# The standing-orders stub is copied to wherever STANDING_ORDERS_PATH points,
+# not to the target's root, so the core glob skips it.
+ORDERS_STUB = "standing-orders.md"
+ORDERS_PH = "STANDING_ORDERS_PATH"
 # Routines the kit renamed. Old copies in a target are reported, never deleted.
 RENAMED = {"sub-qb.md": "coordinator.md"}  # kit-check: allow-retired-term
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
@@ -181,7 +194,8 @@ def template_files(templates: Path = TEMPLATES) -> list[Path]:
     """Every core template, sorted. [] when templates/ is absent."""
     if not templates.is_dir():
         return []
-    out = sorted(p for p in templates.glob("*.md") if p.is_file() and p.name not in SKIP_NAMES)
+    out = sorted(p for p in templates.glob("*.md")
+                 if p.is_file() and p.name not in SKIP_NAMES and p.name != ORDERS_STUB)
     commands = templates / ".claude" / "commands"
     if commands.is_dir():
         out.extend(sorted(p for p in commands.glob("*.md") if p.is_file()))
@@ -196,9 +210,10 @@ def doc_files(docs: Path = DOCS) -> list[Path]:
 
 
 def brief_line(text: str, label: str) -> str:
-    """The text after '**<label>:**' on its own line, or ''."""
-    m = re.search(r"^\*\*%s:\*\*\s*(.+?)\s*$" % re.escape(label), text, re.M)
-    return m.group(1) if m else ""
+    """The text after '**<label>:**' to the end of its paragraph (wrapped
+    lines joined by one space), or ''."""
+    m = re.search(r"^\*\*%s:\*\*[ \t]*(.*(?:\n(?![ \t]*\n)(?!#)(?!\*\*).*)*)" % re.escape(label), text, re.M)
+    return " ".join(m.group(1).split()) if m else ""
 
 
 def modules(templates: Path = TEMPLATES) -> dict[str, dict]:
@@ -286,12 +301,18 @@ def _confident(key: str, value) -> str:
     return ""
 
 
-def infer_values(target: Path, enabled: bool = True, test_command: str | None = None):
-    """(values to fill, report rows (placeholder, value or None, source or reason), note)."""
+def infer_values(target: Path, enabled: bool = True, test_command: str | None = None,
+                 sets: dict[str, str] | None = None):
+    """(values to fill, report rows (placeholder, value or None, source or reason), note).
+
+    sets (from --set NAME=VALUE) wins over inference and applies with it off.
+    """
+    sets = dict(sets or {})
     values: dict[str, str] = {}
     rows: list[tuple[str, str | None, str]] = []
     note = ""
     found = {}
+    mod = None
     if enabled:
         mod = _load_infer()
         if mod is None:
@@ -301,7 +322,15 @@ def infer_values(target: Path, enabled: bool = True, test_command: str | None = 
                 found = mod.infer(target)
             except Exception as exc:  # inference never blocks an install
                 note = f"inference failed ({type(exc).__name__}: {exc})"
-    for ph, key in INFERABLE.items():
+            finder = getattr(mod, "infer_standing_orders_path", None)
+            if finder is not None:
+                try:
+                    found["standing_orders_path"] = finder(target)
+                except Exception:  # never blocks an install; the slot stays a blank
+                    pass
+    for ph, key in list(INFERABLE.items()) + [(ORDERS_PH, "standing_orders_path")]:
+        if ph in sets:
+            continue  # reported below, from --set
         if ph == "TEST_CMD" and test_command:
             values[ph] = test_command
             rows.append((ph, test_command, "from --test-command"))
@@ -318,6 +347,9 @@ def infer_values(target: Path, enabled: bool = True, test_command: str | None = 
             continue
         values[ph] = v.value  # infer already chose python or python3 by PATH
         rows.append((ph, v.value, v.source))
+    for ph, value in sets.items():
+        values[ph] = value
+        rows.append((ph, value, "from --set"))
     return values, rows, note
 
 
@@ -458,6 +490,52 @@ def _install_stop_paths(target: Path, result: dict) -> None:
     result["written"].append(STOP_PATHS_REL)
 
 
+def _orders_rel(value: str | None) -> str | None:
+    """STANDING_ORDERS_PATH as a file path inside the target, or None (a URL,
+    an absolute path, one that leaves the target, or not a path at all)."""
+    if not value:
+        return None
+    v = value.strip().strip("`").strip()
+    if (not v or "://" in v or re.search(r"\s", v) or v.endswith(("/", "\\"))
+            or "{{" in v or re.match(r"^[A-Za-z]:", v)):
+        return None
+    p = PurePosixPath(v.replace("\\", "/"))
+    if p.is_absolute() or ".." in p.parts or str(p) in ("", "."):
+        return None
+    return str(p)
+
+
+def _install_orders_stub(target: Path, value: str | None, filled: bool, result: dict,
+                         templates: Path = TEMPLATES) -> None:
+    """The standing-orders stub at STANDING_ORDERS_PATH: written only when a
+    file written now got that slot filled and nothing is there yet; a file
+    that is there is reported unchanged and never touched, even with --force."""
+    rel = _orders_rel(value)
+    if rel is None:
+        if filled:
+            result["notes"].append(f"no standing-orders stub written: {ORDERS_PH} ({value}) is not a file "
+                                   "path inside the target")
+        return
+    if any(rel in result[k] for k in ("written", "unchanged", "kept", "updated", "yours")):
+        return  # a file the kit installs anyway (e.g. AGENTS.md): already reported
+    dest = target / rel
+    if dest.exists() or dest.is_symlink():
+        result["unchanged"].append(rel)
+        result["orders"] = rel
+        return
+    if not filled:
+        return
+    src = templates / ORDERS_STUB
+    try:
+        text = src.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        result["notes"].append(f"no standing-orders stub written: this kit has no templates/{ORDERS_STUB}")
+        return
+    _write(dest, text)
+    result["written"].append(rel)
+    result["orders"] = rel
+
+
 def stamped_copy(source: bytes) -> bytes:
     """The kit's digest.py as installed: its first line, the copy stamp, then the rest."""
     first, nl, rest = source.partition(b"\n")
@@ -521,7 +599,9 @@ def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs
             commands_dir: str = DEFAULT_COMMANDS_DIR, with_modules: tuple = (),
             values: dict | None = None, kit_digest: Path = KIT_DIGEST) -> dict:
     """Copy the core, the named modules and the guides into target, plus the
-    starter .sdlc/stop-paths (only when absent) and .sdlc/digest.py.
+    starter .sdlc/stop-paths (only when absent), .sdlc/digest.py, and the
+    standing-orders stub at STANDING_ORDERS_PATH (only when this run fills
+    that slot and the file is absent).
 
     Returns {'written', 'unchanged', 'kept', 'renamed', 'unfilled', 'block',
     'updated', 'yours', 'notes'} (paths relative to the target), plus 'note'
@@ -561,6 +641,7 @@ def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs
                            f"To add the hook alone: ./install.sh {shlex.quote(str(target))} --hook", code=1)
         return result
     files = plan(templates, docs, cdir, tuple(with_modules))
+    orders_filled = False  # did a file written now get STANDING_ORDERS_PATH filled?
     for src, rel, kind in files:
         dest = target / rel
         raw = src.read_text(encoding="utf-8")
@@ -574,7 +655,10 @@ def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs
                 continue
         _write(dest, text)
         result["written"].append(rel)
+        if kind in TEMPLATE_KINDS and ORDERS_PH in values and "{{" + ORDERS_PH + "}}" in raw:
+            orders_filled = True
     install_gate_files(target, result, force, kit_digest)
+    _install_orders_stub(target, values.get(ORDERS_PH), orders_filled, result, templates)
     shipped ={PurePosixPath(rel).name for _, rel, kind in files if kind in TEMPLATE_KINDS}
     for old, new in RENAMED.items():
         old_rel, new_rel = _in_commands(cdir, old), _in_commands(cdir, new)
@@ -1148,17 +1232,40 @@ def _split(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+def _placeholders_in(paths: list[Path]) -> set[str]:
+    found: set[str] = set()
+    for p in paths:
+        try:
+            found |= set(PLACEHOLDER_RE.findall(p.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError):
+            continue
+    return found
+
+
+def module_blanks(m: dict, templates: Path = TEMPLATES) -> tuple[list[str], list[str]]:
+    """(blanks, tools you build): the distinct placeholders in a module's
+    files (its brief and routines) that the core templates do not already
+    hold, and those of them named *_CMD."""
+    core = _placeholders_in(template_files(templates))
+    blanks = sorted(_placeholders_in([m["brief"], *m["routines"]]) - core)
+    return blanks, [b for b in blanks if b.endswith("_CMD")]
+
+
 def list_modules(templates: Path = TEMPLATES) -> int:
     known = modules(templates)
     if not known:
         print(f"this kit has no modules (no {templates / 'modules'}/<name>/brief.md)")
         return 0
-    print(f"{len(known)} modules. Add with --with a,b or --all; each brief installs to {MODULES_DEST}/<name>.md.\n")
+    print(f"{len(known)} modules. Add with --with a,b or --all; each brief installs to {MODULES_DEST}/<name>.md.")
+    print("Blanks: placeholders a module adds beyond the core's; tools you build: its {{*_CMD}} ones.\n")
     for name, m in known.items():
-        print(f"  {name}")
-        print(f"    Adds: {m['adds'] or '(no Adds line)'}")
-        print(f"    You need it when: {m['need'] or '(no You need it when line)'}")
-        print(f"    Routines: {', '.join(p.stem for p in m['routines']) or 'none'}")
+        blanks, tools = module_blanks(m, templates)
+        n, t = len(blanks), len(tools)
+        print(f"  {name}: {n} blank{'' if n == 1 else 's'} "
+              f"({t} {'is a tool' if t == 1 else 'are tools'} you build); "
+              f"routines: {', '.join(p.stem for p in m['routines']) or 'none'}")
+        print(_wrap(f"    Adds: {m['adds'] or '(no Adds line)'}", indent="      "))
+        print(_wrap(f"    You need it when: {m['need'] or '(no You need it when line)'}", indent="      "))
     return 0
 
 
@@ -1174,6 +1281,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hook", action="store_true", help="also write a pre-push hook that runs the test command")
     ap.add_argument("--test-command", metavar="CMD", help="the test command for TEST_CMD and the hook (default: inferred)")
     ap.add_argument("--no-infer", action="store_true", help="fill no placeholder from the repository")
+    ap.add_argument("--set", dest="sets", action="append", default=[], metavar="NAME=VALUE",
+                    help="fill the placeholder NAME with VALUE in files written now (repeatable; "
+                         "wins over inference)")
     ap.add_argument("--force", action="store_true", help="overwrite existing files that differ from the kit's")
     ap.add_argument("--commands-dir", default=DEFAULT_COMMANDS_DIR, metavar="DIR",
                     help=f"where the routines go, relative to the target (default: {DEFAULT_COMMANDS_DIR})")
@@ -1187,8 +1297,22 @@ def main(argv: list[str] | None = None) -> int:
         return list_modules()
     if args.target is None:
         ap.error("a target repository is required (or pass --list-modules)")
-    if (args.check or args.codeowners) and (args.hook or args.with_modules or args.all):
-        ap.error("--check and --codeowners write nothing, so they cannot be combined with --with, --all or --hook")
+    if (args.check or args.codeowners) and (args.hook or args.with_modules or args.all or args.sets):
+        ap.error("--check and --codeowners write nothing, so they cannot be combined with --with, --all, "
+                 "--hook or --set")
+    sets: dict[str, str] = {}
+    for item in args.sets:
+        name, eq, value = item.partition("=")
+        name = name.strip()
+        if name.startswith("{{") and name.endswith("}}"):
+            name = name[2:-2]
+        if not eq or not re.fullmatch(r"[A-Z][A-Z0-9_]*", name) or not value.strip():
+            ap.error(f"--set {item}: expected NAME=VALUE, NAME in capitals (e.g. --set BRAKE_LOCATION=ops/brake)")
+        sets[name] = value.strip()
+    if "TEST_CMD" in sets:
+        if args.test_command and args.test_command != sets["TEST_CMD"]:
+            ap.error("--set TEST_CMD and --test-command name different commands; pass one")
+        args.test_command = sets["TEST_CMD"]
     if args.check and args.codeowners:
         ap.error("pass --check or --codeowners, not both")
 
@@ -1213,7 +1337,8 @@ def main(argv: list[str] | None = None) -> int:
     target = args.target
     values, rows, note = ({}, [], "")
     if target.is_dir():
-        values, rows, note = infer_values(target, enabled=not args.no_infer, test_command=args.test_command)
+        values, rows, note = infer_values(target, enabled=not args.no_infer, test_command=args.test_command,
+                                          sets=sets)
     hook_only = args.hook and target.is_dir() and adopted(target) and not args.force
     if hook_only:
         print(f"install: {target} was adopted with adopt.py, which owns AGENTS.md, so the brief and the "
@@ -1232,19 +1357,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.no_infer:
         print("inference: off (--no-infer); no placeholder filled from the repository"
-              + ("; TEST_CMD from --test-command" if args.test_command else ""))
+              + ("; TEST_CMD from --test-command" if args.test_command and "TEST_CMD" not in sets else "")
+              + ("; --set values still apply" if sets else ""))
     elif note:
         print(f"inference: {note}")
     if rows:
         print("inferred (filled only in files written now; existing files are never edited):")
+        width = max(15, *(len(ph) for ph, _, _ in rows))
         for ph, value, src in rows:
             shown = value if value is not None else "not filled"
-            print(f"  {ph:<15} {shown:<24} {src}")
+            print(f"  {ph:<{width}} {shown:<24} {src}")
         print()
+    orders = r.get("orders")
     for w in r["written"]:
-        print(f"  wrote      {w}")
+        print(f"  wrote      {w}" + ("  (the standing-orders stub; yours from now on)" if w == orders else ""))
     for s in r["unchanged"]:
-        print(f"  unchanged  {s}")
+        print(f"  unchanged  {s}" + ("  (your standing orders; never overwritten, even with --force)"
+                                     if s == orders else ""))
     for u in r["updated"]:
         print(f"  updated    {u}  (an unedited copy from an older kit)")
     for k in r["kept"]:
