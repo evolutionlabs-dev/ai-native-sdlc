@@ -18,6 +18,10 @@
    absolute path) and seeds .sdlc/ratchet.json (the boot-size floor), then
    runs the doctor. The floor is never seeded while an .sdlc-proposed boot
    file waits for a person, because the page it would measure is not final.
+5. Closes by naming the next step, `./install.sh <target> --hook`: the
+   pre-push hook that enforces push-on-green and the stop classes. On an
+   adopted repository it writes only the hook, .sdlc/stop-paths and
+   .sdlc/digest.py, never AGENTS.md.
 
 Exit: after writing, or when nothing needs writing, the doctor's verdict
 (0 clear, 1 breach, 2 cannot-measure). A dry run exits 0 and measures
@@ -28,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +48,7 @@ from sdlc.render import (GENERATED_MARKER, RULES_DIR, TEMPLATE_DIR, OverlayRefus
                          RenderError, RulesError, load_overlay, load_upstream, merge, render)
 
 OVERLAY_REL = ".sdlc/overlay.yaml"
+HOOK_MARKER = "# ai-native-sdlc-kit: pre-push hook"  # the first comment line of install.sh's hook
 DEFAULT_RULES = RULES_DIR / "upstream.yaml"
 
 
@@ -224,8 +230,23 @@ def main(argv: list[str] | None = None) -> int:
     readings = doctor.run(p["root"])
     print(doctor.format_screen(readings))
     print(f"verdict: {verdict_line(readings)}")
+    print("\n" + next_step(a.target, p["root"]))
     return verdict(readings)[1]
 
+
+def next_step(target: str, root: Path) -> str:
+    """The closing lines: the hook is how push-on-green and stop classes are enforced here."""
+    run = f"{shlex.quote(str(KIT / 'install.sh'))} {shlex.quote(str(root))} --hook"
+    hooks = doctor._hooks_dir(root)
+    hook = hooks / "pre-push" if hooks is not None else None
+    if hook is not None and hook.is_file() and HOOK_MARKER in hook.read_text(errors="replace").splitlines():
+        return ("hook: the kit's pre-push hook is installed (push-on-green and stop classes). "
+                f"To upgrade it: {run}")
+    return (f"next: ./install.sh {shlex.quote(target)} --hook, from the kit, for push-on-green and stop "
+            f"classes. Here:\n  {run}\nIt writes the pre-push hook, plus .sdlc/stop-paths and "
+            ".sdlc/digest.py when absent, and never AGENTS.md. The hook blocks a push that sends a "
+            "stop-class commit with no approval by someone other than its author, then runs your tests "
+            "on the tip.")
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -23,9 +23,15 @@ on your own repository in the first hour:
    commit marked with a `Stop-Class:` trailer, or touching a path you list
    in `.sdlc/stop-paths`, does not leave the machine until it carries
    `Approved-by:` from a human.
-3. **The digest is your daily view.** `python3 .sdlc/digest.py` lists what
-   landed: what needs you first, then what you approved, then a count of
-   the rest.
+3. **The digest is your daily view, queue included.** `python3
+   .sdlc/digest.py` lists what needs you first, then what you approved,
+   then every branch still waiting to land (flagged ones first), then a
+   count of what landed.
+
+The hook guards its own rules: a commit that edits `.sdlc/stop-paths` is
+itself a stop class, the list is read from the default branch as well as
+the working copy, and an `Approved-by:` from the commit's own author does
+not count. Give each agent its own git identity so that shows.
 
 And one part is a practice the kit gives you prompts for: lanes (one
 agent, one task, one branch) propose; one coordinator session holds your
@@ -38,6 +44,10 @@ Needs you (1)
       touches docs/public/pricing.md (stop path docs/public/*)
 Approved (1)
   3f2a91c  billing: change the refund window  (Approved-by: Dana)
+Waiting to land (3 branch(es); 1 needs you)
+  needs you  origin/lane/billing  2 ahead, last by lane-billing, 3 h ago
+             origin/lane/parser   4 ahead, last by lane-parser, 1 h ago
+             origin/lane/tests    1 ahead, last by lane-tests, 20 min ago
 Landed (not re-verified here) (37 commit(s), 4 author(s))
   lane-parser (14)   lane-tests (11)   lane-docs (8)   you (4)
 Review load saved by this digest: unmeasured.
@@ -62,7 +72,10 @@ git clone https://github.com/evolutionlabs-dev/ai-native-sdlc.git && cd ai-nativ
 ./install.sh --list-modules               # what you can add, and when
 ```
 
-Add a module later, when its "you need it when" is true:
+Your first push after installing needs you: it adds `.sdlc/stop-paths`
+and `.sdlc/digest.py`, which are gate files. Approve it as a person, as
+the hook explains. Add a module later, when its "you need it when" is
+true:
 `./install.sh ~/src/your-repo --with fleet`.
 
 From the release zip, the first line is
@@ -90,7 +103,8 @@ CI. It never overwrites a file you changed without `--force`.
 ## Core and modules
 
 The core is every invariant, plus the least you need to push on green:
-`AGENTS.md` (10 KB or less, a gate checks it) and a `CLAUDE.md`
+`AGENTS.md` (10 KB or less, about 2,500 tokens that every agent
+re-reads on every turn; a gate checks it) and a `CLAUDE.md`
 pointer to it. Of the kit's seven routines, the core installs `lane`,
 `coordinator` and `end-of-day`; modules add the rest. Each module adds
 one concern.
@@ -140,7 +154,7 @@ or inferred, so you can weigh it.
 
 What you can verify:
 
-- **The tools' behaviour.** More than 150 tests. Every gate in the kit
+- **The tools' behaviour.** More than 200 tests. Every gate in the kit
   is proven able to fail: each is shown clear on a good tree, breach on
   a planted defect and cannot-measure on a missing input.
 - **The hook and the digest, on your own repository, within the hour.**
@@ -153,13 +167,14 @@ what the rule should have said. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## The kit checks itself
 
-The release zip ships the kit's own gates, so they run from the
-unzipped folder as well as from a clone:
+The release zip ships the kit's own gates. The first two run from the
+unzipped folder; the third needs a clone, because the release is built
+from git:
 
 ```bash
 python3 scripts/kit_check.py          # the kit's gates, on the kit
 python3 -m pytest -q                  # proves each gate can fail (needs pytest)
-python3 scripts/build_dist.py --check # the committed release matches a fresh build
+python3 scripts/build_dist.py --check # clone only: dist/ matches a fresh build
 ```
 
 `kit_check` covers version agreement, layer labels in the core and

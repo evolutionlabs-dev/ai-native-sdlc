@@ -156,7 +156,8 @@ def _gate_check(root: Path, values: dict) -> Reading:
     ci = values["ci_provider"]
     if not ci.is_set:
         return Reading("push_gate", SKIPPED, f"no pre-push hook runs the gate and {ci.reason}",
-                       "add `python3 -m sdlc.gate .` to a pre-push hook", gates=False)
+                       "run `./install.sh <repo> --hook` from the kit (push-on-green and stop classes), "
+                       "or add `python3 -m sdlc.gate .` to a pre-push hook", gates=False)
     return Reading("push_gate", BREACH, f"CI is {ci.value} but no step or pre-push hook runs the gate",
                    "add a CI step that runs `python3 -m sdlc.gate .` (non-zero blocks)", gates=False)
 

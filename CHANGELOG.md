@@ -42,8 +42,15 @@ Added:
 - **The digest, installed.** `python3 .sdlc/digest.py [--since REF]` in
   your repository (or `python3 -m sdlc digest <repo>` from the kit) is
   the human's daily view: "Needs you", then "Approved", then "Landed (not
-  re-verified here)". The `end-of-day` routine runs it. Its effect on
-  review load is not measured.
+  re-verified here)", plus "Waiting to land": every unmerged remote
+  branch, flagged first when it holds an unapproved stop-class commit.
+  The `end-of-day` routine runs it. Its effect on review load is not
+  measured.
+- **The gate guards itself.** A commit that edits `.sdlc/stop-paths` or
+  the digest is a stop class; stop paths are read from the remote default
+  branch as well as the working copy; an approval from the commit's own
+  author does not count. `--hook` also works on a repository adopted with
+  `adopt.py`.
 - **The core-size gate.** `kit_check` fails if the core brief passes 10
   KB or 6 distinct placeholders, and any template line passes 80
   characters, so the size cannot be met by widening the wrap. A new rule goes to a module unless it

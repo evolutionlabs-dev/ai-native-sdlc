@@ -93,8 +93,9 @@ no kit and no pip. On every push it does two things, cheapest first:
 2. **Tests.** It runs your test command on the commit you have checked
    out and blocks the push when the tests fail (breach), and when the
    command cannot run or the tree is not quiet (cannot-measure).
-   Cannot-measure is not green. It tests the tip only, not every commit
-   in the push.
+   Cannot-measure is not green. It cannot tell a weakened test from a
+   good one; the `quality` module's meta-suite and coverage ratchet can.
+   It tests the tip only, not every commit in the push.
 
 `.sdlc/stop-paths` is a file in your repository, one glob per line, `*`
 matching across folders. The installer writes it with examples commented
@@ -106,10 +107,23 @@ write already exists (call your test command from your own hook
 instead) or when no test command is known (pass `--test-command
 '<cmd>'`). A hook from an older kit is upgraded.
 
+The hook guards its own rules. A commit that changes `.sdlc/stop-paths`
+or `.sdlc/digest.py` is a stop class ("gate change"), so your first push
+after installing needs a person. Stop paths are read from the default
+branch on the remote as well as from the working copy, so a branch cannot
+empty the list to slip through. An `Approved-by:` whose name or email is
+the commit's own author does not count, and neither does `SDLC_APPROVED`
+set to the author. So give each agent its own git identity (the `/lane`
+prompt shows how), and approve under a name that is yours, not an
+agent's. Working alone, commit under one identity and approve under
+another, or ask someone else.
+
 Know its limits. The hook stops mistakes, not a determined agent: an
-agent can write `Approved-by:` itself, `git push --no-verify` skips the
-hook, and a fresh clone has none until someone runs `--hook` again. The
-real enforcement is on the server; see the next section.
+agent can write `Approved-by:` under a name not its own, edit the
+remote-tracking ref the hook reads, or skip the hook with `git push
+--no-verify`, and a fresh clone has none until someone runs `--hook`
+again. The digest shows the names, so a person can see it. The real
+enforcement is on the server; see the next section.
 
 ### If your agents open pull requests
 
@@ -197,13 +211,18 @@ The installer put `digest.py` in your repository; run it from the root.
 It needs only Python. (`python3 -m sdlc digest <repo>` from the kit runs
 the same code.) It lists what landed on the default branch since the
 ref (with no `--since`, the last 24 hours), one line per commit, and is
-read-only. It sorts commits three ways:
+read-only. It has four sections:
 
 - **Needs you:** in a stop class (a `Stop-Class:` trailer, or touching a
   path in `.sdlc/stop-paths`) with no `Approved-by:`. Either something got
   past the hook, or it was approved for one push with `SDLC_APPROVED`,
   which leaves no record. Look now.
 - **Approved:** in a stop class, with who approved it.
+- **Waiting to land:** every remote branch not yet merged into the
+  default branch, with commits ahead, last author and age. A branch that
+  holds an unapproved stop-class commit is flagged "needs you" and listed
+  first. This is the queue; `--no-branches` hides it. It sees only what
+  you have fetched.
 - **Landed (not re-verified here):** the rest, counted by author. The
   digest never re-runs a gate, so it never calls a commit green.
 

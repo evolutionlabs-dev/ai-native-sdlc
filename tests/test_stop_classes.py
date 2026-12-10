@@ -45,7 +45,9 @@ def app(tmp_path):
     git(repo, "remote", "add", "origin", str(bare))
     code, msg = install.write_hook(repo, TEST_CMD)
     assert code == 0, msg
-    first = push(repo)
+    first = push(repo)  # the first commit adds .sdlc/stop-paths: a gate change
+    assert first.returncode != 0 and "gate change (changes .sdlc/stop-paths)" in first.stderr
+    first = push(repo, approved="Dana")
     assert first.returncode == 0, first.stderr
     return repo
 
@@ -59,7 +61,9 @@ def test_a_stop_class_commit_blocks_until_it_carries_approved_by(app):
     err = p.stderr
     assert "pre-push: needs you:" in err
     assert f"{sha} Charge the card on checkout  (Stop-Class: money)" in err
-    assert "Approved-by: <name>" in err and "SDLC_APPROVED='<name>' git push" in err
+    assert "For the person who owns this repository: approve with one of these," in err
+    assert "Approved-by: <your name>" in err and "SDLC_APPROVED='<your name>' git push" in err
+    assert "(an agent must never approve its own stop-class commit; the digest flags one that does)" in err
     assert ("This stops mistakes, not a determined agent: back it with CODEOWNERS and branch protection "
             "(docs/ai-native-sdlc/getting-started.md).") in err
     assert "running:" not in err  # the cheap check runs first and stops the push before the tests
@@ -128,7 +132,8 @@ def test_deleting_a_branch_is_not_scanned(app):
 def test_no_stop_paths_file_still_reads_trailers(app):
     (app / ".sdlc/stop-paths").unlink()
     git(app, "commit", "-q", "-am", "drop the stop paths")
-    assert push(app).returncode == 0
+    assert push(app).returncode != 0  # a gate change needs a person
+    assert push(app, approved="Dana").returncode == 0
     commit(app, "Edit billing", {"billing/x.py": "b\n"})
     assert push(app).returncode == 0  # no globs: a path alone needs no one
     commit(app, "Send the newsletter\n\nStop-Class: customer-facing\n", {"mail/n.txt": "n\n"})

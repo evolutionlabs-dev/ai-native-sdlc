@@ -306,8 +306,10 @@ def test_no_infer_and_unconfident_values_leave_placeholders(tmp_path):
 
 
 def _push(repo):
+    # The install commit adds .sdlc/stop-paths and .sdlc/digest.py: a gate change, which a person
+    # other than its author ("t") approves. These tests are about the test half of the hook.
     return subprocess.run(["git", "-C", str(repo), "push", "-q", "origin", "main"], capture_output=True,
-                          text=True, env=GIT_ENV)
+                          text=True, env={**GIT_ENV, "SDLC_APPROVED": "Dana"})
 
 
 def test_hook_blocks_on_breach_and_cannot_measure_then_allows(tmp_path):

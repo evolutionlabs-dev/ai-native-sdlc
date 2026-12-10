@@ -147,6 +147,11 @@ installed, this is also how the express lane works (see
 > `checkout`, `restore`, `reset` or `stash` anything you did not write. Run
 > your pinned gates before each push; report the pushed commit id. The
 > coordinator verifies it and lands it; you never merge.
+>
+> **Commit under your own git identity** (contract): in your clone, run
+> `git config user.name "lane-<name>"` and
+> `git config user.email "lane-<name>@agents.invalid"`, so the digest groups
+> commits by lane and a self-approval is visible.
 
 ## Continuation variant: the predecessor died mid-build
 
