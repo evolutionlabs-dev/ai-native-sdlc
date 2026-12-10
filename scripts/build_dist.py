@@ -6,8 +6,9 @@ Writes `dist/ai-native-sdlc-<VERSION>.zip` and `dist/SHA256SUMS`.
 What ships is exactly what git tracks (`git ls-files`), minus dist/ itself:
 an untracked file never ships, and a tree that is not a git work tree is
 refused loudly. That includes scripts/ and tests/, so the kit can check
-itself from the zip, plus the CI workflow, pyproject.toml and .gitattributes;
-the build refuses when any of those is not tracked.
+itself from the zip, the opt-in modules under templates/modules/, plus the
+CI workflow, pyproject.toml and .gitattributes; the build refuses when any
+of those is not tracked.
 
 The same tree always gives the same bytes: entries are sorted, every entry
 carries the fixed timestamp 2026-12-10 00:00:00, permissions are fixed by
@@ -43,7 +44,7 @@ SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".git"}
 SKIP_NAMES = {".DS_Store", "Thumbs.db"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
 REQUIRED_FILES = ["VERSION", "README.md", "pyproject.toml", ".gitattributes", ".github/workflows/ci.yml"]
-REQUIRED_DIRS = ["templates/", "docs/", "sdlc/", "scripts/", "tests/"]
+REQUIRED_DIRS = ["templates/", "templates/modules/", "docs/", "sdlc/", "scripts/", "tests/"]
 
 
 def zip_name(version: str) -> str:

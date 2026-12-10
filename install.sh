@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Copy the kit's prose templates and guides into a repository. Idempotent;
-# never overwrites a file you changed unless you pass --force; never deletes.
-# Usage: ./install.sh <target-repo> [--commands-dir <dir>] [--force]
+# Copy the kit's core brief, routines and guides into a repository, and
+# optionally its modules and a pre-push hook. Idempotent; never overwrites a
+# file you changed unless you pass --force; never deletes.
+# Usage: ./install.sh <target-repo> [--with a,b | --all] [--hook] [--no-infer]
+#                     [--test-command CMD] [--commands-dir <dir>] [--check] [--force]
+#        ./install.sh --list-modules
 #        ./install.sh --help
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

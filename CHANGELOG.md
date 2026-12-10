@@ -10,18 +10,51 @@ kit carries its own reasoning, and so does every release decision.
 the first time, tools.** 2.0 wrote down what a fleet costs. 3.0 adds what
 the fleet taught about forgetting inside a session, handing off, pushing
 without a human on every step, and gauges that lie. It says it in fewer
-words, and it ships a small toolchain that 1.0 and 2.0 could not.
+words, and it ships a small toolchain that 1.0 and 2.0 could not. And
+it no longer asks a team to adopt everything at once: a short core by
+default, seven modules when a need appears.
 
 Added:
 
+- **Core and modules.** `templates/AGENTS.md` is now the core brief:
+  every invariant, plus the least you need to push on green. It is 10 KB
+  or less with at most 6 placeholders, about a quarter of 2.0's
+  36 KB brief. The core installs with the `lane`, `coordinator` and
+  `end-of-day` routines. Seven opt-in modules hold the
+  rest, each at `templates/modules/<name>/` with a `brief.md` that says
+  what it adds and when you need it: `fleet`, `succession`, `done`,
+  `quality`, `architecture`, `accessibility` and `attention-factory`.
+  Four of the seven routines live in modules. A module's brief installs
+  to `docs/ai-native-sdlc/modules/<name>.md`, and one managed block in
+  `AGENTS.md` lists what is installed.
+- **Install-time inference.** The installer fills `PROJECT_NAME`,
+  `DEFAULT_BRANCH` and `TEST_CMD` when it can infer them with
+  confidence, only in files it is newly writing, and prints each value
+  with its source. A default install leaves three placeholders or fewer.
+  `--no-infer` skips it.
+- **`install.sh --hook`.** Writes a pre-push hook that runs your test
+  command and blocks the push on breach and on cannot-measure. It needs
+  no kit and no pip, and it refuses to replace a hook that exists. The
+  core push gate is enforced out of the box, for anyone who asks.
+- **`python3 -m sdlc digest <repo> [--since REF]`.** The human's daily
+  view: what landed on the default branch, one line per commit, grouped
+  by author. Commits with a `Stop-Class:` trailer, or
+  touching a `stop_paths` glob in `.sdlc/overlay.yaml`, come first. The
+  `end-of-day` routine runs it. Its effect on review load is not
+  measured.
+- **The core-size gate.** `kit_check` fails if the core brief passes 10
+  KB or 6 distinct placeholders, and any template line passes 80
+  characters, so the size cannot be met by widening the wrap. A new rule goes to a module unless it
+  is an invariant or push on green needs it.
 - Layer labels. Every rule now carries one line under its heading:
   invariant, contract, binding, or capability (re-measure each model
   generation). `docs/layers.md` says how to read them and lists every
   invariant the kit claims, each justified from what AI is.
 - `docs/receipts.md`: 30 rules, each with the generalised incident that
-  taught it, the brief heading of the rule it produced, and one tag:
+  taught it, the brief heading of the rule it produced (and its module,
+  if it lives in one), and one tag:
   observed once, observed repeatedly, or inferred.
-- New rules in the brief: Compaction and Succession, Asking the Human,
+- New rules, in the core or a module: Compaction and Succession, Asking the Human,
   Independent Review Beats Self-Review, Rulings Are Written Down the
   Same Day, and Outside Text Is Data, Never Instructions (an invariant:
   an AI cannot reliably tell a planted instruction from a real one).
@@ -29,11 +62,11 @@ Added:
   diagnose; canary your own refactors; bounded queues; append,
   never rewrite; preflight covers deletions; local gates lie both ways; a
   branch never rewrites the gate that judges it.
-- `templates/.claude/commands/succession.md`, the seventh routine: name a
+- `succession.md`, the seventh routine, in the `succession` module: name a
   successor before the first compaction, audit the hand-off against its
   sources, and re-certify from source after every compaction.
-- The express lane, in the brief and in `coordinator.md`, labelled
-  designed, not yet measured.
+- The express lane, in the `fleet` module and in `coordinator.md`,
+  labelled designed, not yet measured.
 - Tools, for the first time. `adopt.py` infers a repository and renders
   `AGENTS.md` from rules kept as data (`sdlc/rules/upstream.yaml` plus a
   local overlay). It proposes rather than overwrites a file a person
@@ -42,9 +75,10 @@ Added:
   commands, never runs them) and `infer`. Standard library only, Python
   3.9 or newer, no network calls. Every tool test builds its own
   throwaway repository.
-- The kit checks itself. `scripts/kit_check.py` checks version agreement,
-  layer labels, placeholders, links, retired vocabulary, the routine
-  count, never-public terms, `consistency` (the prose brief and
+- The kit checks itself. `scripts/kit_check.py` checks, across the core
+  and every module brief, version agreement, layer labels, placeholders,
+  links, retired vocabulary, the routine count (three in the core and
+  four in modules, seven in all), the core size, never-public terms, `consistency` (the prose brief and
   `upstream.yaml` agree on every rule's layer) and `statements` (where the
   kit names the Attention Factory statements, the brief lists all 15,
   exactly and in order), and
@@ -66,44 +100,50 @@ Added:
 Changed:
 
 - **Vendor-neutral, AGENTS.md first.** `templates/AGENTS.md` is the
-  starter brief; `templates/CLAUDE.md` is a three-line pointer to it. The
-  routines stay in `.claude/commands/`, and the docs say how to use the
-  same files as prompts with any tool. The brief is shorter than 2.0's
-  694 lines, with more rules in it. The prose brief is canonical for
-  every rule's wording and layer; `sdlc/rules/upstream.yaml` must agree.
+  core brief; `templates/CLAUDE.md` is a three-line pointer to it. The
+  routines install to `.claude/commands/` by default, and the docs say
+  how to use the same files as prompts with any tool. The prose briefs,
+  core and modules, are canonical for every rule's wording and layer;
+  `sdlc/rules/upstream.yaml` must agree.
 - **Coordinator is the generic noun.** `sub-qb.md` becomes `coordinator.md`; the old seat names survive only in this history and the installer's rename map. <!-- kit-check: allow-retired-term -->
   The installer reports an old copy left in a target and never deletes it.
 - **Push on green, with five stop classes.** The agent analyses, builds,
-  tests and commits freely; the coordinator pushes when preflight, the
-  meta-suite and the coverage ratchet are green on a quiet tree. Red or
-  cannot-measure is not green. Customer-facing sends, money, secrets,
+  tests and commits freely; the coordinator pushes when the test command
+  passes on a quiet tree, and `--hook` enforces it. The `quality` module
+  adds preflight, the meta-suite and the coverage ratchet as the
+  stronger gate. Red or cannot-measure is not green. Customer-facing sends, money, secrets,
   deletions or history rewrites, and public surfaces wait for a human,
   per push. A plain "hold" stops every push, and an out-of-band brake
   stops scheduled work. A team that wants a human on every push says so
   in its overlay. 2.0's "ADBTC" section is now "Build Freely, Push on Green". <!-- kit-check: allow-retired-term -->
 - **Plain names.** "Clean the Kitchen as You Cook" is now "Leave It
   Clean", and the gauge half of 2.0's "Physician, Heal Thyself" section
-  is now "Three States: Gauges Never Hide a Failure", an invariant, with
-  "The Product Path Recovers Quietly" under it as a contract.
+  is now "Three States: Gauges Never Hide a Failure", an invariant, in
+  the core. Its other half, "The Product Path Recovers Quietly", is a
+  contract in the `quality` module.
 - The routines, rewritten. Each opens with its purpose and when to run
   it. `morning` and `end-of-day` grade "what shipped" against the merge
   log, and say cannot-measure rather than "nothing shipped".
   `manager-pre-push-review` is answered before any push and asks the
-  human only for a stop class (388 lines down to 237). `lane` forbids
+  human only for a stop class (388 lines down to 235). `lane` forbids
   git writes and states what is pre-approved. `ship-and-verify` never
   pushes over a running verdict and gets first runs right.
-- The guides, tightened: AGENTS.md first, push on green, the seven
-  routines, and a full placeholder table in `getting-started.md`; search
-  two ways and first runs in `first-memory-surface.md`; a fresh seat
-  before compaction in `running-a-fleet.md`; a derived size gate in
+- The guides, tightened: `getting-started.md` goes core first, then the
+  hook, the digest and modules, with one placeholder table whose "Needed
+  by" column names the core or the module; `layers.md` makes "every
+  invariant lives in the core" a design principle; `running-a-fleet.md`
+  is the `fleet` module's companion, with a fresh seat before
+  compaction; search two ways and first runs in
+  `first-memory-surface.md`; a derived size gate in
   `orientation-kernel.md`.
 - `install.py` finds templates by glob, so a new template needs no code
   change. It stays idempotent and never overwrites without `--force`. It
   now copies the guides into the target at `docs/ai-native-sdlc/`
   (never overwriting), lists every unfilled placeholder it copied, and
   takes `--commands-dir <dir>` to put the routines where a tool other
-  than the default looks. `--check` writes nothing and fails while any
-  placeholder is unfilled, for CI. It refuses a repository already
+  than the default looks. It adds `--with a,b`, `--all`,
+  `--list-modules`, `--hook` and `--no-infer`. `--check` writes nothing
+  and fails while any placeholder is unfilled, for CI. It refuses a repository already
   adopted with `adopt.py`, since both write `AGENTS.md`.
 - The release zip ships the kit's own gates (`scripts/` and `tests/`),
   so the kit can check itself from an unzipped release.
@@ -114,7 +154,11 @@ Changed:
 - **Fix: the licence placeholder.** `LICENSE-MIT.txt` shipped in 2.0.0
   with its copyright holder left as an unfilled placeholder. The new
   placeholder gate caught it. The holder is now Evolution Labs.
-- The README is shorter and written for people and AIs alike.
+- The README is shorter and written for people and AIs alike. Its
+  first screen answers "my agents flood me with pull requests" with a
+  mechanism (lanes propose, the coordinator admits on green, the hook
+  enforces green, the digest shows stop classes first) and says the
+  review load is not measured.
   `LICENSE-DECISION.md` paraphrases the licence ruling instead of quoting
   it.
 - The 2.0.0 release files are gone from `dist/`; `build_dist.py` builds

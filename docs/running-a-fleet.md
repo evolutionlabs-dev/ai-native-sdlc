@@ -1,5 +1,12 @@
 # Running a Fleet
 
+This guide is the companion to the `fleet` module. The rules themselves
+install to `docs/ai-native-sdlc/modules/fleet.md` when you run
+`./install.sh <repo> --with fleet` (in the kit they are
+`templates/modules/fleet/brief.md`). This page explains them and the
+measurements behind them. You need the module when you run more than a
+couple of lanes at once, or when agent time is a real cost.
+
 Running one AI agent is a conversation. Running six at once is an
 operation, with a cost structure most teams discover by accident. This
 page is the method for running it on purpose: which model sits in which
@@ -68,7 +75,8 @@ after. The outgoing seat writes a hand-off on the record, the successor
 reads in from the record, and an exam graded against the record (not
 against the outgoing seat's memory) decides when the hand-off is done.
 If a seat does compact, it re-certifies from source before any action it
-cannot undo. The `succession` routine has the steps.
+cannot undo. The `succession` routine, in the `succession` module, has
+the steps.
 
 A written rule to do this is not enough. Every coordinator seat in one
 long run broke it, each meaning to comply and each overtaken by the work
@@ -180,7 +188,7 @@ mistakes are a short list: a gauge that turns "could not check" into
 "fine"; a local copy of a tool that already exists; a build that never
 asked what the system already knew. Review is more delegable than
 authorship whenever its failure modes are enumerable. The questions are
-in the `manager-pre-push-review` routine.
+in the `manager-pre-push-review` routine, in the `quality` module.
 
 The review reports in three states: clear (naming the command and its
 result), breach (naming the file and line), or **cannot-measure**, in

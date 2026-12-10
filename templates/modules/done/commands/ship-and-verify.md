@@ -1,6 +1,7 @@
----
-description: Ship a committed change and prove where it got to. Gates green first, conflict check, never push over a running verdict, a bounded watcher instead of hand-polling, first runs done right, and MERGED, SHIPPED and DONE kept apart.
----
+--- description: Ship a committed change and prove where it got to. Gates
+green first, conflict check, never push over a running verdict, a bounded
+watcher instead of hand-polling, first runs done right, and MERGED, SHIPPED
+and DONE kept apart. ---
 
 # /ship-and-verify
 
@@ -14,17 +15,17 @@ getting reported as "it works".
 
 ## 1. Green before you push (contract)
 
-The coordinator pushes when these are green on a quiet tree (no other verdict
-in flight, no sibling mid-edit):
+The coordinator pushes when the gate is green on a quiet tree (no other
+verdict in flight, no sibling mid-edit):
 
 ```bash
-{{PREFLIGHT_CMD}}; echo "exit=$?"
-{{TEST_RUNNER}} {{META_TEST_PATH}}; echo "exit=$?"
-{{COVERAGE_RATCHET_CMD}}; echo "exit=$?"
+{{TEST_CMD}}; echo "exit=$?"
 ```
 
 - Red is not green. Cannot-measure is not green.
-- `/manager-pre-push-review` is answered in writing.
+- If the quality module is installed, its stronger gates (preflight, the
+  meta-suite, the coverage ratchet) are green too, and
+  `/manager-pre-push-review` is answered in writing.
 - A push in one of the five stop classes (see "Build Freely, Push on Green"
   in `AGENTS.md`) waits for the human's yes for this push. A standing "hold"
   stops every push.
@@ -119,7 +120,7 @@ gh pr view --json state,mergeCommit -q '.state + " " + (.mergeCommit.oid // "")'
 - **SHIPPED:** merged, and you can name the production check whose green you
   observed: the run that executed it, its output, the live artifact.
 - **DONE:** shipped, and the failure it prevents has stayed away for its
-  derived hold window (see the DONE section of `AGENTS.md`). It is a
+  hold window (see `docs/ai-native-sdlc/modules/done.md`). It is a
   detection test, not a certainty test: say so.
 
 Report exactly one of the three per change, and name the check still pending.

@@ -1,122 +1,134 @@
 # Getting Started
 
 This kit sets up a software lifecycle for a team whose workers are AI
-agents that do not remember. It gives you three things:
+agents that do not remember. Install the core first. Add a module only
+when you hit the problem it solves.
 
-- a standing brief, `AGENTS.md`, that every agent reads first;
-- seven routines, written as prompt files, for the work that repeats;
-- a set of working rules for running several agents against one
-  repository without them stepping on each other.
+- **The core** is every invariant, plus the least you need to push on
+  green: a standing brief, `AGENTS.md`, that every agent reads first; a
+  `CLAUDE.md` pointer to it; and the `lane`, `coordinator` and
+  `end-of-day` routines.
+- **Seven modules** add the rest: `fleet`, `succession`, `done`,
+  `quality`, `architecture`, `accessibility` and `attention-factory`.
+  Between them they add the other four of the kit's seven routines.
 
-It also describes, without shipping, a computed map of your repository
-(the "chart") so an agent can find the right files without reading
-everything.
-
-Read this page in order the first time. Every rule in the kit carries a
-layer label; `layers.md` says how to read them. `receipts.md` lists the
+Read this page in order the first time. Every rule carries a layer
+label; `layers.md` says how to read them. `receipts.md` gives the
 incident behind each rule that is new in 3.0.
 
 ---
 
-## 1. Install
+## 1. Install the core
 
-From a git clone or an unzipped release, run `./install.sh <target>`.
-Allow about 20 minutes for the install and your first routine; filling
-in your placeholders takes longer. Neither figure has been measured.
+From a git clone or an unzipped release:
 
-**Two ways to install. Pick one per repository.**
+```bash
+./install.sh /path/to/your-repo
+```
 
-- **The prose brief (default).** `./install.sh <target>` copies the full
-  brief (`templates/AGENTS.md` and the `CLAUDE.md` pointer), the seven
-  routines and these guides. The brief is the full method, and it is
-  long on purpose for day one: cut what does not apply to you. Your team
-  edits `AGENTS.md` freely from then on.
-- **Rules as data.** `python3 adopt.py <target>` suits teams that keep
-  rules as data across many repositories. It renders a compact rule set
-  into `AGENTS.md` from `sdlc/rules/upstream.yaml` plus a local overlay,
-  and `python3 -m sdlc doctor <target>` checks it in three states. Your
-  team edits `.sdlc/overlay.yaml` and re-runs adopt; it does not edit
-  `AGENTS.md` by hand.
+It copies `AGENTS.md` and `CLAUDE.md` to the root, the core routines to
+`.claude/commands/`, and these guides to `docs/ai-native-sdlc/`. Then it
+does two things:
 
-If both run on one repository, adopt proposes rather than overwrites.
-`python3 -m sdlc` works from the kit folder, or anywhere after
-`pip install .` in the kit folder. The tools are described in
-`sdlc/README.md` in the kit. The steps below follow the prose brief.
+1. **Infers what it can.** It fills `{{PROJECT_NAME}}`,
+   `{{DEFAULT_BRANCH}}` and `{{TEST_CMD}}` when it can infer them with
+   confidence, from your git remote and branches and from files such as
+   `pyproject.toml`, `package.json`, a `Makefile`, `Cargo.toml` or
+   `go.mod`. It prints each value with its source. It fills only files
+   it is newly writing, never one you changed. `--no-infer` skips this.
+2. **Lists what is left.** The core has six placeholders, so a default
+   install leaves three or fewer. The table at the end of this page
+   explains each.
 
-1. **Run the installer**, or copy by hand. `./install.sh <your-repo>`
-   copies the brief and the routines into your repository, and the
-   guides into `docs/ai-native-sdlc/`. It is idempotent, and it never
-   overwrites a file that differs from the template unless you pass
-   `--force`. The guides are never overwritten.
-2. **Make `AGENTS.md` your brief.** It is the main file. Many agent tools
-   read `AGENTS.md` at the root on their own. `CLAUDE.md` is a three-line
-   pointer to it, for tools that look for that name instead. Keep the law
-   in one file; a second copy drifts.
-3. **Fill in every placeholder.** When it finishes, the installer lists
-   every unfilled `{{PLACEHOLDER}}` it copied. The full table is at the
-   end of this page (installed as `docs/ai-native-sdlc/getting-started.md`).
-   An agent that reads a literal `{{TEST_RUNNER}}` does not know what
-   command to run, and it will guess. `./install.sh --check <target>`
-   fails until none is left.
-4. **Put the routines where your tool finds them.** By default they go
-   to `.claude/commands/`, which is where Claude Code looks for slash
-   commands. `./install.sh --commands-dir <dir> <target>` puts them where
-   another tool looks instead. With any tool, the same files also work as
-   plain prompts: paste the file. The text is tool-neutral.
-5. **Wire your own gates.** The kit ships no test runner, linter or
-   staleness checker. "Bring Your Own Gates" in the brief says what each
-   gate must do. Use what fits your stack.
-6. **Set up a merge gate.** Something must stand between a pushed branch
-   and the shared main branch: a required status check, a review bot, a
-   person. The kit needs one; it does not care which.
-7. **Adopt or build the chart tools** when you are ready. You need two
-   commands: one that walks the repository and emits its structure
-   (`{{CHART_SCAN_CMD}}`), and one that answers questions against it
-   (`{{CHART_QUERY_CMD}}`). Until then, the brief is the single entry
-   point, and `first-memory-surface.md` shows how to name a first
-   neighborhood by hand.
-8. **Starting from zero?** If you have no issues, no labels and no
-   history, read `first-memory-surface.md` before your first real session.
+Other options:
+
+- `--check` writes nothing. It exits 0 when no placeholder is left in
+  the installed files, modules included, and the modules block is
+  current (clear); 1 otherwise (breach); and 2 when there is no
+  installed `AGENTS.md` to read (cannot-measure). Put it in CI.
+- `--force` overwrites a file that differs from the kit's. Without it,
+  a file you changed is kept and reported. The guides are never
+  overwritten.
+- `--test-command '<cmd>'` sets `{{TEST_CMD}}` and the hook's command
+  when inference cannot find it, or finds the wrong one.
+- `--commands-dir <dir>` puts the routines where another tool looks.
+  By default they go to `.claude/commands/`, where Claude Code looks for
+  slash commands. With any tool, the same files work as plain prompts:
+  paste the file. The text is tool-neutral.
+
+**Two ways to install. Pick one per repository.** The steps on this page
+follow the prose path, `install.sh`. The other path is rules as data:
+`python3 adopt.py <target>` renders a compact rule set into `AGENTS.md`
+from `sdlc/rules/upstream.yaml` plus `.sdlc/overlay.yaml`, and
+`python3 -m sdlc doctor <target>` checks it in three states. Your team
+edits the overlay and re-runs adopt; nobody edits `AGENTS.md` by hand.
+Both paths write `AGENTS.md`, so each refuses or proposes rather than
+overwrite the other's. The tools are described in `sdlc/README.md` in
+the kit.
 
 **Merging into an existing brief.** If your repository already has an
-`AGENTS.md` or `CLAUDE.md`, do not concatenate. That produces the
-bloated manual the kit warns against. Keep the sections you lack, skip
-what you already have, and move the result into `AGENTS.md`.
+`AGENTS.md` or `CLAUDE.md`, do not concatenate. Keep the core sections
+you lack, skip what you already have, and keep the law in one file. A
+second copy drifts.
 
 ---
 
-## 2. Your first session
+## 2. Turn on the hook
+
+```bash
+./install.sh /path/to/your-repo --hook
+```
+
+This writes `.git/hooks/pre-push`, a small shell script. The hook needs
+no kit and no pip. It runs your test command and blocks the push when
+the tests fail (breach), and when the command cannot run or the tree is
+not quiet (cannot-measure). Cannot-measure is not green.
+
+`--hook` refuses, and writes nothing, when a pre-push hook already
+exists (call your test command from your own hook instead) or when no
+test command is known (pass `--test-command '<cmd>'`).
+
+Know its limits. A hook is local: `git push --no-verify` skips it, and a
+fresh clone has none until someone runs `--hook` again. Back it with a
+merge gate on the server: a required status check, a review bot or a
+person. The kit needs one; it does not care which.
+
+`python3 -m sdlc gate <repo>` is the same gate with the doctor's checks
+folded in. It needs the kit on the import path; see `sdlc/README.md`.
+
+---
+
+## 3. Your first session
 
 Give the first session a small, well-scoped task. The point is to prove
 the loop works, not to ship something ambitious.
 
-A first session does this, in order:
-
 1. **Sync.** Pull the latest shared branch before reading anything.
 2. **Read the brief.** Confirm your tool actually loaded `AGENTS.md`. Do
    not assume it did.
-3. **State the task in one line** and check whether an attachment point
-   covers it. On a new repository none will; that is expected.
+3. **State the task in one line.**
 4. **Analyze, design, build, test, commit.** Small, on its own branch.
 5. **Push on green, or stop at a stop class.** See the next section.
 6. **Close the loop.** Anything worth remembering (a bug, a decision, a
-   gap in the chart) becomes an issue or a doc change before the session
-   ends. Nothing survives in the agent past the end of its context.
+   gap) becomes an issue or a doc change before the session ends.
+   Nothing survives in the agent past the end of its context.
 
 Watch one thing on this first run: did the agent follow the brief, or
-did it work as if the brief did not exist? If the latter, check that
-your tool injects it before you debug anything else.
+work as if it did not exist? If the latter, check that your tool injects
+it before you debug anything else.
 
 ---
 
-## 3. Who pushes
+## 4. Who pushes
 
 **Layer:** contract
 
 The agent analyzes, designs, builds, tests and commits freely. The
-coordinator (the session that holds the merge step) pushes when three
-gates are green on a quiet tree: preflight, the meta-suite, and the
-coverage ratchet. Red is not green. Cannot-measure is not green.
+coordinator (the session that holds the merge step) pushes when your
+test command passes on a quiet tree: no verdict in flight, no sibling
+mid-edit. The hook enforces it. Red is not green. Cannot-measure is not
+green. The `quality` module adds stronger gates: preflight, the
+meta-suite and the coverage ratchet.
 
 Five stop classes wait for a human, per push:
 
@@ -133,87 +145,153 @@ stopped; the brake is a contract, and how you build it is a binding.
 Why: committing is local and reversible, and green gates are the
 evidence a push needs. The stop classes are the actions a gate cannot
 judge and a revert cannot undo. A team that wants a human on every push
-may say so in its overlay. That is a stricter setting, not the default.
+says so in its overlay. That is a stricter setting, not the default.
 
 ---
 
-## 4. Your first routine
+## 5. The daily digest
 
-Run one routine end to end before adding more. Two cheap ones to start:
+The digest is the human's view of what landed. It is how one person
+keeps up with many lanes without reading every pull request.
 
-- **End of day** (`end-of-day.md`). Nothing uncommitted in the tree;
-  every bug found has an issue; every attachment point touched has its
-  "last verified" date bumped; the report says plainly whether work is
-  committed, merged, shipped or done.
-- **Staleness.** Run `{{STALENESS_CHECK}}` on a schedule, weekly to
-  start, and read what it flags. An attachment point nobody has verified
-  in months is misleading, not just old.
+```bash
+python3 -m sdlc digest /path/to/your-repo --since <ref>
+```
 
-When a routine is scheduled, its first run is part of shipping it. Start
-the first run by hand right after it merges and read the result. A job
-that has never run is not shipped.
+Run it from the kit folder, or anywhere after `pip install .` in the
+kit folder. It lists what landed on the default branch since the ref
+(with no `--since`, the last 24 hours), one line per commit, grouped by
+author. It is read-only and does not re-run any gate. At the top,
+under "Needs you", it puts every commit that is in a stop class, found
+two ways:
 
-Bring in the other routines when you hit the problem each one solves:
+- **A trailer.** A commit message line such as `Stop-Class: money`.
+- **A path.** A commit that touches a path matching a `stop_paths` glob.
 
-- `lane.md` the first time you split work across agents;
-- `coordinator.md` the first time one session runs a fleet of lanes;
-- `succession.md` the first time a session runs long enough to compact;
-- `manager-pre-push-review.md` and `ship-and-verify.md` once pushes are
-  routine;
-- `morning.md` once there is enough running to patrol.
+Put the globs in `.sdlc/overlay.yaml` in your repository (create it if
+it is not there), or pass them with `--stop-paths`:
+
+```yaml
+stop_paths:
+  - "billing/**"
+  - "db/migrations/**"
+  - "docs/public/**"
+```
+
+It exits 0 when nothing needs you, 1 when something does, and 2 when
+it cannot measure (for example, the ref is unknown). Never read exit 2
+as "nothing landed". The coordinator's `end-of-day` routine runs the
+digest and posts it, stop-class items first.
+
+How much review this leaves for a person has not been measured. Measure
+it on your own repository before you rely on it.
+
+---
+
+## 6. Add a module when you need it
+
+```bash
+./install.sh --list-modules                        # each module, what it adds, when you need it
+./install.sh /path/to/your-repo --with fleet,done  # add one or more
+./install.sh /path/to/your-repo --all              # add all seven
+```
+
+A module's rules install to `docs/ai-native-sdlc/modules/<name>.md`, and
+its routines, if any, to the commands folder. The core `AGENTS.md` holds
+one managed block, between `<!-- sdlc:modules:begin -->` and
+`<!-- sdlc:modules:end -->`, listing each installed module, its file and
+when to read it. The installer rewrites only that block.
+
+When each one earns its place (`--list-modules` prints the same, from
+each module's own brief):
+
+- `fleet`: one coordinator runs more than a few lanes, or lanes run in
+  sandboxes that cannot reach everything. Its companion guide is
+  `running-a-fleet.md`.
+- `succession`: one session coordinates long enough for its context to
+  compact, or hands over to another. Adds the `succession` routine.
+- `done`: your changes run in production or on a schedule, and "it
+  merged" keeps being reported as "it works". Adds `ship-and-verify` and
+  `morning`.
+- `quality`: pushes are routine and the test command alone no longer
+  catches what reaches users. Adds the stronger push gates and
+  `manager-pre-push-review`.
+- `architecture`: agents read the wrong files or edit outside their
+  task. Adds the chart and attachment points.
+- `accessibility`: anything you ship is read or used by a person.
+- `attention-factory`: your team also uses the Attention Factory paper.
 
 Do not adopt everything on day one. A kit adopted all at once is the
-"boot cost nobody reads" failure the brief warns about.
+"boot cost nobody reads" failure the core warns about. A core routine
+never depends on module text; where a step needs a module, it says "if
+the <name> module is installed".
+
+---
+
+## 7. Your first routine
+
+Run one routine end to end before adding more. Start with `end-of-day`:
+nothing uncommitted in the tree, every bug found has an issue, the
+digest is read, and the report says plainly whether work is committed,
+merged, shipped or done.
+
+When a routine is scheduled, its first run is part of shipping it.
+Start the first run by hand right after it merges and read the result.
+A job that has never run is not shipped.
+
+Starting from zero, with no issues, labels or history? Read
+`first-memory-surface.md` before your first real session.
 
 ---
 
 ## Placeholder reference
 
-Every `{{PLACEHOLDER}}` in `templates/` and in these guides. The
-installer lists the unfilled ones it copied. Fill each one in the same
-pass, then check with `./install.sh --check <target>` from the kit
-folder. It writes nothing, lists what is left, and exits non-zero while
-any placeholder remains, so it can run in CI.
+Every `{{PLACEHOLDER}}` in `templates/` and in these guides. "Needed by"
+says which install uses it: `core`, a module name, or `guide` for one
+that only a guide mentions. Fill only the rows for what you installed.
+The installer lists the unfilled ones it copied, and
+`./install.sh --check <target>` fails while any is left.
 
-| Placeholder | Meaning | Example |
-|---|---|---|
-| `{{PROJECT_NAME}}` | Your project's name, used in the brief's title. | `Acme Data Platform` |
-| `{{PROJECT_ROOT}}` | The absolute path of the checkout an agent works in. | `/work/data-platform` |
-| `{{REPO_URL}}` | The repository's canonical URL, for links such as the protocol issue. | `https://github.com/acme/data-platform` |
-| `{{DEFAULT_BRANCH}}` | The shared main branch. | `main` |
-| `{{BRANCH_PREFIX}}` | The prefix for agent work branches. | `agent` |
-| `{{TEST_RUNNER}}` | The one command that runs your tests, the same for every agent and CI. | `pytest -q` or `npm test` |
-| `{{META_TEST_PATH}}` | The fast, dependency-light structural suite (the meta-suite). | `tests/meta/` |
-| `{{PREFLIGHT_CMD}}` | The pre-push check that selects tests from the diff, deletions included. | `python -m tools.preflight` |
-| `{{COVERAGE_RATCHET_CMD}}` | The check that coverage did not fall below the committed baseline. | `python -m tools.coverage_ratchet` |
-| `{{DOMAIN_CRITICAL_MARKER}}` | The tag on the few tests whose failure means a wrong result reaches a user. | `@pytest.mark.domain_critical` |
-| `{{STALENESS_CHECK}}` | Flags docs and attachment points that claim to be current but are not. | `python scripts/check_stale.py` |
-| `{{ROT_SCAN_CMD}}` | The end-of-day sweep: structure, dead links, stale headers, stale index entries, expired time boxes. | `python -m tools.rot_scan` |
-| `{{METRICS_MODULE}}` | The production-data referee for DONE: reads real production data and says whether the failure a change prevents has stopped. | `python -m metrics` |
-| `{{DONE_TRACKER_CMD}}` | Lists each change class under a DONE hold: its derived window, days held, and any backslide. | `python -m tools.done_tracker` |
-| `{{DONE_FLOOR}}` | The shortest hold, in days, before a change may be called DONE. An overlay value; write its reason beside it. | `7` (a weekly job runs at least once) |
-| `{{DONE_CAP}}` | The longest hold, in days; past it, report "extended watch". An overlay value; write its reason beside it. | `30` (longer than any release cycle) |
-| `{{QUEUE_BOARD_CMD}}` | Shows the open-work queue by priority label, items waiting on a human, and open, claimed and cleared counts. | `python -m tools.queue_board` |
-| `{{COVERAGE_LOOKUP_CMD}}` | Names the area and index entry that cover a file, so a reviewer can tell live from retired and confirm it is findable. | `python -m tools.coverage_lookup` |
-| `{{DATA_DIR}}` | Where derived production data is committed so sandboxed agents can read it. | `data/snapshots/` |
-| `{{SEARCH_TOOL}}` | Lexical search over your issues and docs, the backstop for semantic search. | `python -m tools.search` |
-| `{{CAPABILITY_AUDIT_CMD}}` | Checks a file against the capability registry for local copies of shared tools. | `python -m tools.capability_audit` |
-| `{{ARCHITECTURE_GAUGE_CMD}}` | Reports whether your central shared data layer is carrying anything, and how healthy it is. | `python -m tools.data_layer_health` |
-| `{{ARCHITECTURE_READ_CMD}}` | Asks that data layer what it already knows about a subject. | `python -m tools.data_layer_query` |
-| `{{APP_PROBE_CMD}}` | Exercises the real UI or API at realistic sizes. | `npm run probe` |
-| `{{ACCEPTANCE_WALK_CMD}}` | Runs a standing acceptance walk over your user-facing surfaces, if you have one. | `python -m tools.walk` |
-| `{{UAT_LATEST_PATH}}` | Where that walk writes its latest result. | `status/uat_latest.json` |
-| `{{WORKFLOW_LIVENESS_PATH}}` | A committed snapshot of whether each scheduled job ran. | `status/workflow_liveness.json` |
-| `{{DEPLOY_HEALTH_PATH}}` | A committed snapshot of whether the live site serves what main built. | `status/deploy_health.json` |
-| `{{SHIP_VERIFY_SCRIPT}}` | The conflict check run before a push. | `scripts/ship_verify.sh` |
-| `{{MANAGER_REVIEW_CMD}}` | The mechanical half of the pre-push review; the judgment questions stay hand-written. | `python -m tools.pre_push_review` |
-| `{{CHART_SCAN_CMD}}` | Walks the repository and emits its structural graph. Yours to build or adopt. | `python -m tools.chart_scan` |
-| `{{CHART_QUERY_CMD}}` | Answers questions against the chart: which neighborhood covers a file, which tests pin it. | `python -m tools.chart_query` |
-| `{{EXTRA_STOP_CLASSES}}` | Stop classes your team adds to the five, in the brief's overlay. Write "none" if there are none. | `changes to user permissions` |
-| `{{STANDING_ORDERS_PATH}}` | Where the standing orders (the dated rulings every seat reads) live. | `docs/standing-orders.md` |
-| `{{BRAKE_LOCATION}}` | Where the out-of-band brake lives, and who may pull it. | `a BRAKE file at the repository root; any maintainer` |
-| `{{KERNEL_GEN_CMD}}` | Generates the orientation kernel and checks it with `--check` (`orientation-kernel.md`). | `python -m tools.kernel_gen` |
+| Placeholder | Needed by | Meaning | Example |
+|---|---|---|---|
+| `{{PROJECT_NAME}}` | core | Your project's name, used in the brief's title. Filled by the installer when it can infer it. | `Acme Data Platform` |
+| `{{DEFAULT_BRANCH}}` | core | The shared main branch. Filled by the installer when it can infer it. | `main` |
+| `{{TEST_CMD}}` | core | The one command that runs your tests, the same for every agent, the hook and CI. Filled by the installer when it can infer it. 2.0 called it `TEST_RUNNER`. | `python -m pytest` or `npm test` |
+| `{{BRANCH_PREFIX}}` | core | The prefix for agent work branches. | `agent` |
+| `{{BRAKE_LOCATION}}` | core | Where the out-of-band brake lives, and who may pull it. | `a BRAKE file at the repository root; any maintainer` |
+| `{{STANDING_ORDERS_PATH}}` | core | Where the standing orders (the dated rulings every seat reads) live. | `docs/standing-orders.md` |
+| `{{CAPABILITY_AUDIT_CMD}}` | fleet, quality | Checks a file against the capability registry for local copies of shared tools. | `python -m tools.capability_audit` |
+| `{{DONE_FLOOR}}` | done | The shortest hold, in days, before a change may be called DONE. Write its reason beside it. | `7` (a weekly job runs at least once) |
+| `{{DONE_CAP}}` | done | The longest hold, in days; past it, report "extended watch". Write its reason beside it. | `30` (longer than any release cycle) |
+| `{{DONE_TRACKER_CMD}}` | done | Lists each change class under a DONE hold: its window, days held, and any backslide. | `python -m tools.done_tracker` |
+| `{{QUEUE_BOARD_CMD}}` | done | Shows the open-work queue by priority label, items waiting on a human, and open, claimed and cleared counts. | `python -m tools.queue_board` |
+| `{{SHIP_VERIFY_SCRIPT}}` | done | The conflict check run before a push. | `scripts/ship_verify.sh` |
+| `{{WORKFLOW_LIVENESS_PATH}}` | done | A committed snapshot of whether each scheduled job ran. | `status/workflow_liveness.json` |
+| `{{DEPLOY_HEALTH_PATH}}` | done | A committed snapshot of whether the live site serves what main built. | `status/deploy_health.json` |
+| `{{UAT_LATEST_PATH}}` | done | Where the acceptance walk writes its latest result. | `status/uat_latest.json` |
+| `{{METRICS_MODULE}}` | quality | The production-data referee for DONE: reads real production data and says whether the failure a change prevents has stopped. | `python -m metrics` |
+| `{{PREFLIGHT_CMD}}` | quality | The pre-push check that selects tests from the diff, deletions included. | `python -m tools.preflight` |
+| `{{META_TEST_PATH}}` | quality | The fast, dependency-light structural suite (the meta-suite). | `tests/meta/` |
+| `{{COVERAGE_RATCHET_CMD}}` | quality | The check that coverage did not fall below the committed baseline. | `python -m tools.coverage_ratchet` |
+| `{{DOMAIN_CRITICAL_MARKER}}` | quality | The tag on the few tests whose failure means a wrong result reaches a user. | `@pytest.mark.domain_critical` |
+| `{{DATA_DIR}}` | quality | Where derived production data is committed so sandboxed agents can read it. | `data/snapshots/` |
+| `{{STALENESS_CHECK}}` | quality, architecture | Flags docs and attachment points that claim to be current but are not. | `python scripts/check_stale.py` |
+| `{{MANAGER_REVIEW_CMD}}` | quality | The mechanical half of the pre-push review; the judgment questions stay hand-written. | `python -m tools.pre_push_review` |
+| `{{COVERAGE_LOOKUP_CMD}}` | quality | Names the area and index entry that cover a file, so a reviewer can tell live from retired. | `python -m tools.coverage_lookup` |
+| `{{SEARCH_TOOL}}` | quality, guide | Lexical search over your issues and docs, the backstop for semantic search. | `python -m tools.search` |
+| `{{ARCHITECTURE_GAUGE_CMD}}` | quality | Reports whether your central shared data layer is carrying anything, and how healthy it is. | `python -m tools.data_layer_health` |
+| `{{ARCHITECTURE_READ_CMD}}` | quality | Asks that data layer what it already knows about a subject. | `python -m tools.data_layer_query` |
+| `{{APP_PROBE_CMD}}` | quality | Exercises the real UI or API at realistic sizes. | `npm run probe` |
+| `{{ACCEPTANCE_WALK_CMD}}` | quality | Runs a standing acceptance walk over your user-facing surfaces, if you have one. | `python -m tools.walk` |
+| `{{CHART_SCAN_CMD}}` | architecture | Walks the repository and emits its structural graph. Yours to build or adopt. | `python -m tools.chart_scan` |
+| `{{CHART_QUERY_CMD}}` | architecture | Answers questions against the chart: which neighborhood covers a file, which tests pin it. | `python -m tools.chart_query` |
+| `{{REPO_URL}}` | guide | The repository's canonical URL, for links such as the protocol issue (`first-memory-surface.md`). | `https://github.com/acme/data-platform` |
+| `{{KERNEL_GEN_CMD}}` | guide | Generates the orientation kernel and checks it with `--check` (`orientation-kernel.md`). | `python -m tools.kernel_gen` |
+
+Extra stop classes are not a placeholder: list them on the overlay line
+in `AGENTS.md`, and add their paths to `stop_paths` so the digest flags
+them.
 
 If you add a placeholder while adapting the kit, add a row here. An
-unfilled placeholder whose meaning nobody remembers is the small rot this
-kit exists to prevent.
+unfilled placeholder whose meaning nobody remembers is the small rot
+this kit exists to prevent.

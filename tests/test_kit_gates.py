@@ -35,7 +35,9 @@ RETIRED = "quarter" + "back"
 RETIRED_SHORT = "sub-" + "QB"
 CANARY = "zq-leak-" + "canary-0x5eed"
 OPEN, CLOSE = "{" + "{", "}" + "}"
-ROUTINES = ["lane", "morning", "end-of-day", "manager-pre-push-review", "ship-and-verify", "coordinator", "succession"]
+CORE_ROUTINES = ["lane", "coordinator", "end-of-day"]
+MODULE_ROUTINES = {"succession": ["succession"], "done": ["morning", "ship-and-verify"],
+                   "quality": ["manager-pre-push-review"]}
 EM = chr(0x2014)
 STATES = {"CLEAR", "BREACH", "CANNOT-MEASURE", "SKIPPED", "INFO"}
 STATEMENTS = ["CONSTRUCTOR", "HYPERGRAPH", "STATUS", "ATTENTION", "ADJACENCY", "HISTORY", "WATCH",
@@ -58,7 +60,28 @@ rules:
     section: Append, never rewrite
     layer: invariant
     text: Append.
+  - id: gates
+    band: Push
+    section: Bring Your Own Gates   # lives in the quality module's brief
+    layer: contract
+    text: Bring gates.
 """
+
+
+def module_brief(name: str, body: str) -> str:
+    return (f"# Module: {name}\n\n**Adds:** what {name} adds.\n\n**You need it when:** you need {name}.\n\n"
+            + body)
+
+
+MODULE_BODIES = {
+    "succession": "## Compaction and Succession\n\n**Layer:** invariant\n\nWhy: sessions end.\n",
+    "done": "## Shipped is not done\n\n**Layer:** contract\n\nHold for " + "{" + "{DONE_FLOOR}" + "}" + " days.\n",
+    "quality": "## Bring Your Own Gates\n\n**Layer:** contract\n\nWhy: stronger gates.\n\n"
+               "### Preflight\n\n**Layer:** binding\n\nRun it.\n",
+    "attention-factory": "## Name What You Build (optional)\n\n**Layer:** binding\n\nName the statements: "
+                         + ", ".join(STATEMENTS[:5]) + ",\n" + ", ".join(STATEMENTS[5:9]) + ",\n"
+                         + ", ".join(STATEMENTS[9:]) + ".\n",
+}
 
 
 def _load(name: str, path: Path):
@@ -124,14 +147,21 @@ def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: 
           "See `.claude/commands/lane.md`.\n\n"
           "### Append, never rewrite\n\n**Layer:** invariant\n\nWhy: evidence.\n\n"
           "## The turn is the bill\n\n**Layer:** capability (re-measure each model generation)\n\nWhy: cost.\n\n"
-          "## Name What You Build (optional)\n\n**Layer:** binding\n\nName the statements: "
-          + ", ".join(STATEMENTS[:7]) + ",\n" + ", ".join(STATEMENTS[7:]) + ".\n\n"
+          "## Modules\n\n**Layer:** binding\n\n<!-- sdlc:modules:begin -->\nNone yet. The done module is\n"
+          "`docs/ai-native-sdlc/modules/done.md` once installed.\n<!-- sdlc:modules:end -->\n\n"
           "## Closing Note\n\nDone.\n")
-    for r in ROUTINES:
+    for r in CORE_ROUTINES:
         write(root, f"templates/.claude/commands/{r}.md", f"# {r}\n\nWork on " + ph("DEFAULT_BRANCH") + ".\n")
+    for mod, body in MODULE_BODIES.items():
+        write(root, f"templates/modules/{mod}/brief.md", module_brief(mod, body))
+    for mod, routines in MODULE_ROUTINES.items():
+        for r in routines:
+            write(root, f"templates/modules/{mod}/commands/{r}.md", f"# {r}\n\nOn " + ph("DEFAULT_BRANCH") + ".\n")
     write(root, "docs/getting-started.md",
-          "# Getting started\n\nThe kit has seven routines.\n\n"
-          "| Placeholder | Meaning |\n|---|---|\n| `" + ph("DEFAULT_BRANCH") + "` | your main branch |\n\n"
+          "# Getting started\n\nThe kit has seven routines: three core routines and four module routines.\n\n"
+          "| Placeholder | Meaning | Needed by |\n|---|---|---|\n"
+          "| `" + ph("DEFAULT_BRANCH") + "` | your main branch | core |\n"
+          "| `" + ph("DONE_FLOOR") + "` | days to hold | done |\n\n"
           "Back to the [README](../README.md#kit).\n\nSee [first memory surface](first-memory-surface.md).\n")
     write(root, "docs/first-memory-surface.md", "# First memory surface\n\nUse issues. " + EM + " One dash, for the count.\n")
     if scrub_list is not None:
@@ -330,7 +360,7 @@ def test_retired_vocabulary_in_a_file_name_breaches(good: Path):
 
 
 def test_missing_routine_breaches(good: Path):
-    (good / "templates" / ".claude" / "commands" / "succession.md").unlink()
+    (good / "templates" / "modules" / "succession" / "commands" / "succession.md").unlink()
     r = result(good, "routines")
     assert r.status == "BREACH"
     assert any("succession.md" in d for d in r.details)
@@ -430,6 +460,11 @@ def test_planting_in_a_copy_of_the_real_tree_is_caught(tmp_path: Path):
     ("placeholders", "docs/getting-started.md"),
     ("placeholders", "templates"),
     ("routines", "templates/.claude/commands"),
+    ("routines", "templates/modules"),
+    ("layers", "templates/modules"),
+    ("consistency", "templates/modules"),
+    ("core-size", "templates/AGENTS.md"),
+    ("wrap", "templates"),
     ("scrub", "scripts/scrub_terms.sha256"),
 ])
 def test_missing_input_is_cannot_measure(good: Path, check: str, remove: str):
@@ -448,7 +483,8 @@ def test_missing_version_source_is_cannot_measure(good: Path, remove: str):
 
 def test_routine_count_absent_is_cannot_measure(good: Path):
     p = good / "docs" / "getting-started.md"
-    p.write_text(p.read_text().replace("The kit has seven routines.", "The kit has routines."))
+    p.write_text(p.read_text().replace("The kit has seven routines: three core routines and four module routines.",
+                                       "The kit has routines."))
     assert result(good, "routines").status == "CANNOT-MEASURE"
 
 
@@ -511,7 +547,7 @@ def test_build_layout_is_sorted_fixed_and_scoped(tmp_path: Path):
     assert all(n.startswith("ai-native-sdlc-3.0.0/") for n in names)
     rels = {n.split("/", 1)[1] for n in names}
     assert {"VERSION", "README.md", "AGENTS.md", "adopt.py", "install.sh", "templates/AGENTS.md",
-            "templates/.claude/commands/succession.md", "docs/getting-started.md", "sdlc/__init__.py",
+            "templates/modules/succession/commands/succession.md", "docs/getting-started.md", "sdlc/__init__.py",
             "scripts/kit_check.py", "scripts/scrub_terms.sha256", "tests/test_kit.py", "tests/test_x.py",
             ".github/workflows/ci.yml", "pyproject.toml", ".gitattributes", "sdlc/rules/upstream.yaml"} <= rels
     assert "scripts/private-helper.py" not in rels and "notes-untracked.md" not in rels
@@ -654,15 +690,18 @@ def test_consistency_with_no_rules_is_cannot_measure(good: Path):
     assert result(good, "consistency").status == "CANNOT-MEASURE"
 
 
+AF = Path("templates/modules/attention-factory/brief.md")
+
+
 def test_statements_out_of_order_breaches(good: Path):
-    p = good / "templates" / "AGENTS.md"
+    p = good / AF
     p.write_text(p.read_text().replace("CONSTRUCTOR, HYPERGRAPH", "HYPERGRAPH, CONSTRUCTOR"))
     r = result(good, "statements")
     assert r.status == "BREACH" and any("order differs" in d for d in r.details)
 
 
 def test_statements_missing_or_invented_breaches(good: Path):
-    p = good / "templates" / "AGENTS.md"
+    p = good / AF
     text = p.read_text()
     p.write_text(text.replace("REPLAY, ", ""))
     r = result(good, "statements")
@@ -673,20 +712,16 @@ def test_statements_missing_or_invented_breaches(good: Path):
 
 
 def test_statements_named_elsewhere_but_not_listed_breaches(good: Path):
-    p = good / "templates" / "AGENTS.md"
-    start = p.read_text().index("## Name What You Build")
-    end = p.read_text().index("## Closing Note")
-    p.write_text(p.read_text()[:start] + p.read_text()[end:])
+    write(good, str(AF), module_brief("attention-factory", "## Name What You Build (optional)\n\n"
+                                                           "**Layer:** binding\n\nName one.\n"))
     write(good, "docs/layers.md", "# Layers\n\nThis build serves WATCH.\n")
     r = result(good, "statements")
     assert r.status == "BREACH" and "lists none" in r.reason
 
 
 def test_statements_named_nowhere_is_skipped_not_clear(good: Path):
-    p = good / "templates" / "AGENTS.md"
-    start = p.read_text().index("## Name What You Build")
-    end = p.read_text().index("## Closing Note")
-    p.write_text(p.read_text()[:start] + p.read_text()[end:])
+    write(good, str(AF), module_brief("attention-factory", "## Name What You Build (optional)\n\n"
+                                                           "**Layer:** binding\n\nName one.\n"))
     r = result(good, "statements")
     assert r.status == "SKIPPED" and r.reason
     assert run_cli(good, "--only", "statements").returncode == 0
@@ -717,3 +752,158 @@ def test_clone_without_dist_cannot_measure(good: Path):
     shutil.rmtree(good / "dist")
     assert (good / ".git").exists()
     assert result(good, "version").status == "CANNOT-MEASURE"
+
+
+# ------------------------------------------------------------- round 3: core and modules
+
+def test_layers_read_every_module_brief(good: Path):
+    r = result(good, "layers")
+    assert r.status == "CLEAR" and "4 module brief(s)" in r.reason
+    p = good / "templates/modules/quality/brief.md"
+    p.write_text(p.read_text().replace("### Preflight\n\n**Layer:** binding\n", "### Preflight\n"))
+    r = result(good, "layers")
+    assert r.status == "BREACH"
+    assert any(d.startswith("templates/modules/quality/brief.md:") and "### Preflight" in d for d in r.details)
+
+
+def test_module_brief_without_its_opening_lines_breaches(good: Path):
+    p = good / "templates/modules/done/brief.md"
+    p.write_text(p.read_text().replace("# Module: done", "# Done").replace("**You need it when:**", "When:"))
+    r = result(good, "layers")
+    assert r.status == "BREACH"
+    assert any("'# Module: done'" in d for d in r.details)
+    assert any("You need it when" in d and "done/brief.md" in d for d in r.details)
+
+
+def test_module_folder_without_a_brief_breaches(good: Path):
+    write(good, "templates/modules/stray/commands/x.md", "# x\n")
+    r = result(good, "layers")
+    assert r.status == "BREACH" and any("templates/modules/stray/ has no brief.md" in d for d in r.details)
+
+
+def test_modules_folder_with_no_brief_is_cannot_measure(good: Path):
+    shutil.rmtree(good / "templates/modules")
+    (good / "templates/modules").mkdir()
+    for check in ("layers", "consistency"):
+        assert result(good, check).status == "CANNOT-MEASURE", check
+
+
+def test_placeholder_named_in_prose_but_not_in_the_table_breaches(good: Path):
+    p = good / "docs/getting-started.md"
+    write(good, "templates/modules/done/commands/morning.md", "# morning\n\nRun " + ph("DONE_TRACKER_CMD") + ".\n")
+    p.write_text(p.read_text() + "\nSet " + ph("DONE_TRACKER_CMD") + " in your overlay.\n")
+    r = result(good, "placeholders")
+    assert r.status == "BREACH"
+    assert any("DONE_TRACKER_CMD" in d and "templates/modules/done/commands/morning.md" in d for d in r.details)
+    p.write_text(p.read_text().replace("| days to hold | done |\n",
+                                       "| days to hold | done |\n| `" + ph("DONE_TRACKER_CMD") + "` | a command | done |\n"))
+    assert result(good, "placeholders").status == "CLEAR"
+
+
+def test_guide_without_a_placeholder_table_breaches(good: Path):
+    write(good, "docs/getting-started.md", "# Getting started\n\nFill " + ph("DEFAULT_BRANCH") + " and "
+          + ph("DONE_FLOOR") + ".\n\nThe kit has seven routines.\n")
+    r = result(good, "placeholders")
+    assert r.status == "BREACH" and any("no placeholder table" in d for d in r.details)
+
+
+def test_module_routine_in_the_core_folder_breaches(good: Path):
+    src = good / "templates/modules/done/commands/morning.md"
+    write(good, "templates/.claude/commands/morning.md", src.read_text())
+    src.unlink()
+    r = result(good, "routines")
+    assert r.status == "BREACH"
+    assert any("morning.md is not one of the 3 core routines" in d and "modules/done/commands" in d
+               for d in r.details)
+    assert any("templates/modules/done/commands/morning.md is missing" in d for d in r.details)
+
+
+def test_unknown_module_routine_breaches(good: Path):
+    write(good, "templates/modules/quality/commands/extra.md", "# extra\n")
+    r = result(good, "routines")
+    assert r.status == "BREACH" and any("quality/commands/extra.md" in d for d in r.details)
+
+
+def test_wrong_core_or_module_count_breaches(good: Path):
+    p = good / "docs/getting-started.md"
+    p.write_text(p.read_text().replace("three core routines", "four core routines"))
+    r = result(good, "routines")
+    assert r.status == "BREACH" and any("names 4 core routines; the kit has 3" in d for d in r.details)
+
+
+def test_doc_without_the_total_breaches(good: Path):
+    p = good / "docs/getting-started.md"
+    p.write_text(p.read_text().replace("The kit has seven routines: three", "The kit has three"))
+    r = result(good, "routines")
+    assert r.status == "BREACH" and any("does not state the total, 7" in d for d in r.details)
+
+
+def test_core_size_reports_bytes_and_placeholders(good: Path):
+    r = result(good, "core-size")
+    assert r.status == "CLEAR" and "bytes (max 10240)" in r.reason and "placeholders (max 6)" in r.reason
+
+
+def test_core_size_breaches_past_10_kb_however_it_is_wrapped(good: Path):
+    p = good / "templates/AGENTS.md"
+    p.write_text(p.read_text() + ("word " * 15 + "\n") * 140)  # about 10.5 KB in short lines
+    r = result(good, "core-size")
+    assert r.status == "BREACH" and any("at most 10240" in d for d in r.details)
+
+
+def test_core_size_breaches_past_6_placeholders(good: Path):
+    p = good / "templates/AGENTS.md"
+    extra = " ".join(ph(f"SLOT_{c}") for c in "ABCDEF")  # 6 more than DEFAULT_BRANCH: 7 distinct
+    p.write_text(p.read_text() + "\n" + extra + "\n")
+    r = result(good, "core-size")
+    assert r.status == "BREACH" and any("7 distinct placeholders" in d for d in r.details)
+
+
+def test_consistency_finds_a_section_in_a_module_and_says_where(good: Path):
+    r = result(good, "consistency")
+    assert r.status == "CLEAR" and "1 in modules" in r.reason
+    assert any(d.startswith("gates: templates/modules/quality/brief.md:") for d in r.details)
+
+
+def test_consistency_breaches_when_a_module_section_is_gone_or_doubled(good: Path):
+    p = good / "templates/modules/quality/brief.md"
+    text = p.read_text()
+    p.write_text(text.replace("## Bring Your Own Gates", "## Gates"))
+    r = result(good, "consistency")
+    assert r.status == "BREACH" and any("'gates'" in d and "any templates/modules" in d for d in r.details)
+    p.write_text(text)
+    q = good / "templates/modules/done/brief.md"
+    q.write_text(q.read_text() + "\n## Bring Your Own Gates\n\n**Layer:** contract\n\nAgain.\n")
+    r = result(good, "consistency")
+    assert r.status == "BREACH" and any("heading in 2 briefs" in d for d in r.details)
+
+
+def test_installed_module_paths_resolve_to_the_module_brief(good: Path):
+    assert result(good, "links").status == "CLEAR"
+    shutil.rmtree(good / "templates/modules/done")
+    r = result(good, "links")
+    assert r.status == "BREACH" and any("modules/done.md" in d for d in r.details)
+
+
+def test_build_refuses_when_modules_are_not_tracked(tmp_path: Path):
+    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    subprocess.run(["git", "-C", str(root), "rm", "-q", "--cached", "-r", "templates/modules"], check=True,
+                   env=GIT_ENV)
+    with pytest.raises(SystemExit, match="templates/modules/"):
+        build_dist.build(root, tmp_path / "out")
+
+
+def test_wrap_breaches_on_a_long_prose_line_only(good: Path):
+    assert result(good, "wrap").status == "CLEAR"
+    long = "x" * 81
+    write(good, "templates/modules/done/commands/morning.md",
+          "# morning\n\n```\n" + long + "\n```\n\n| " + long + " |\n\n" + "y" * 80 + "\n")
+    assert result(good, "wrap").status == "CLEAR"  # fences, table rows and exactly 80 are fine
+    write(good, "templates/AGENTS.md", (good / "templates/AGENTS.md").read_text() + "\n" + long + "\n")
+    r = result(good, "wrap")
+    assert r.status == "BREACH"
+    assert any(d.startswith("templates/AGENTS.md:") and "81 characters" in d for d in r.details)
+
+
+def test_wrap_with_no_templates_markdown_is_cannot_measure(tmp_path: Path):
+    write(tmp_path, "templates/notes.txt", "not markdown\n")
+    assert result(tmp_path, "wrap").status == "CANNOT-MEASURE"

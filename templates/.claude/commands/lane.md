@@ -1,6 +1,6 @@
----
-description: The lane prompt skeleton. Paste-ready hard rules, pre-approved permissions, ownership, model choice, gate scope and a digest-first report, for spawning one builder or recon agent.
----
+--- description: The lane prompt skeleton. Paste-ready hard rules,
+pre-approved permissions, ownership, model choice, gate scope and a
+digest-first report, for spawning one builder or recon agent. ---
 
 # /lane
 
@@ -33,7 +33,7 @@ never spawn a lane whose whole job is one grep you could run yourself
 ## The skeleton
 
 > **Lane: [one-line task].** You are a [recon | builder] lane in
-> `{{PROJECT_ROOT}}` on branch `[branch]`, model [tier]. The coordinator owns
+> `[repository path]` on branch `[branch]`, model [tier]. The coordinator owns
 > git and talks to the human. You never talk to the human.
 >
 > **Pre-approved for this lane:** [the commands and tools you may run without
@@ -95,7 +95,7 @@ never spawn a lane whose whole job is one grep you could run yourself
 > problem, extend it; never fork a local twin (contract).
 >
 > **Gates you run, and ONLY these** (contract): the tests that pin your
-> files, plus `[{{TEST_RUNNER}} <your test files>]`, `[bash -n <your
+> files, plus `[{{TEST_CMD}} <your test files>]`, `[bash -n <your
 > scripts>]`. Never the full suite or a whole-tree check: a gate run on a
 > tree many lanes are editing means nothing, green or red. The coordinator
 > runs the merge gate once, on a quiet tree. Bound the SELECTION, never the
@@ -128,7 +128,7 @@ When a lane needs a file another lane is editing, or the design could go two
 ways, add:
 
 > **PHASE 1 is READ-ONLY.** Analyze and design; write NOTHING. Report the plan
-> in the shape above, then STOP. I will reply `go: build` with the final
+> in the shape above, then stop. I will reply `go: build` with the final
 > ownership list once the file is free. Do not start phase 2 without that
 > exact word.
 
@@ -138,8 +138,9 @@ this practice exists to kill.
 
 ## Own-branch variant: the lane has its own clone
 
-For a lane in its own clone, including the express lane (written up once,
-in `/coordinator`), add:
+For a lane in its own clone, add the block below. If the fleet module is
+installed, this is also how the express lane works (see
+`docs/ai-native-sdlc/modules/fleet.md`).
 
 > **You own branch `[lane/<name>]` in your own clone.** You may commit and push
 > that branch only (contract). Never push any other branch, and never

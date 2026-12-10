@@ -310,9 +310,12 @@ def load_overlay(text: str) -> dict:
     data = load_data(text) or {}
     if not isinstance(data, dict):
         raise RulesError("overlay: expected a mapping")
-    extra = set(data) - {"version", "rules", "drop"}
+    extra = set(data) - {"version", "rules", "drop", "stop_paths"}
     if extra:
-        raise RulesError(f"overlay: unknown keys {sorted(extra)} (allowed: rules, drop)")
+        raise RulesError(f"overlay: unknown keys {sorted(extra)} (allowed: rules, drop, stop_paths)")
+    stop = data.get("stop_paths")
+    if stop is not None and not isinstance(stop, (list, str)):
+        raise RulesError("overlay: stop_paths must be a list of path globs")
     rules = [_rule(d, "overlay", f"overlay rule {i + 1}") for i, d in enumerate(data.get("rules") or [])]
     drop = data.get("drop") or []
     if not isinstance(drop, list):

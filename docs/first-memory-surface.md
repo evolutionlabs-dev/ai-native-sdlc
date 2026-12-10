@@ -1,8 +1,8 @@
 # Bootstrapping Your First Memory Surface
 
-The brief (`AGENTS.md`) assumes a memory surface already exists: issues,
-labels, a protocol every session reads, attachment points. It teaches how
-to use one. This page is what comes before: how to build one in a
+The core brief (`AGENTS.md`) assumes a memory surface already exists:
+issues, labels and a protocol every session reads. It teaches how to use
+one. This page is what comes before: how to build one in a
 repository that has none.
 
 You do this once per project. After a few sessions the surface maintains
@@ -28,7 +28,8 @@ Keep the body short, a pointer and not a copy of the brief. It says:
 - the starting label vocabulary and what each label means (Step 2);
 - how to claim an issue before working on it (Step 4);
 - that "needs a human decision" means stop and wait;
-- where the attachment-point list lives, once there is one.
+- where the attachment-point list lives, if you use the `architecture`
+  module.
 
 Link it from the brief (`{{REPO_URL}}/issues/<number>`), so a fresh
 session's first act is to read it.
@@ -103,7 +104,8 @@ exact name, an identifier or a phrase it was never shown. Back every
 history search on the file in question (`git log -S'<literal>'`).
 
 Why: an instrument that cannot see reads the same as one that saw
-nothing. The brief's memory-surface section has the full rule.
+nothing. The core brief's "The Memory Surface" section has the full
+rule.
 
 ---
 
@@ -127,8 +129,10 @@ already saved.
 **Layer:** contract
 
 An attachment point is a named neighborhood on the chart: the files,
-docs and commands that one recurring kind of task needs. The brief
-teaches how to use one. Here is how to make the first.
+docs and commands that one recurring kind of task needs. Attachment
+points belong to the `architecture` module; its brief, installed in
+`docs/ai-native-sdlc/modules/`, teaches how to use one.
+Skip this part until you need it. Here is how to make the first.
 
 1. **Run your scanner** (`{{CHART_SCAN_CMD}}`). It builds the graph from
    what exists: imports, directories, references between docs and code.

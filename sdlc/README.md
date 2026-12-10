@@ -1,10 +1,10 @@
 # The tools
 
-Five small tools that make the method run. Python 3.9 or newer, standard library only, no network calls. Every gauge reads one of three states: **clear**, **breach** or **cannot-measure**. The gate blocks on breach and on cannot-measure, because "could not look" is never "nothing there". A check that does not apply here reads **skipped**: that is not a fourth state. It is reported with its reason and never counted, neither as clear nor as a block, and a verdict with nothing counted is cannot-measure.
+Six small tools that make the method run. Python 3.9 or newer, standard library only, no network calls. Every gauge reads one of three states: **clear**, **breach** or **cannot-measure**. The gate blocks on breach and on cannot-measure, because "could not look" is never "nothing there". A check that does not apply here reads **skipped**: that is not a fourth state. It is reported with its reason and never counted, neither as clear nor as a block, and a verdict with nothing counted is cannot-measure.
 
 ## Two ways in
 
-- **Prose:** `./install.sh <repo>` copies `templates/` (AGENTS.md, CLAUDE.md, the routines) and the kit's guides into `docs/ai-native-sdlc/`, then lists every placeholder still to fill. The routines go to `.claude/commands/` unless you pass `--commands-dir <dir>`. You edit the copies.
+- **Prose:** `./install.sh <repo>` copies the core brief (AGENTS.md, CLAUDE.md), the three core routines and the kit's guides into `docs/ai-native-sdlc/`, fills the placeholders it can infer with confidence (each printed with its source), then lists every placeholder still to fill. `--with done,fleet` or `--all` adds modules: each brief goes to `docs/ai-native-sdlc/modules/<name>.md`, and the installer rewrites only the managed block in AGENTS.md that lists them. `--list-modules` says what each adds. `--hook` writes a pre-push hook that runs your test command and needs no kit. The routines go to `.claude/commands/` unless you pass `--commands-dir <dir>`. You edit the copies.
 - **Tools:** `python3 adopt.py <repo>` infers your repository and renders a one-page AGENTS.md from rules kept as data. You change it through an overlay, never by hand.
 
 Both write AGENTS.md, so pick one owner for it. If AGENTS.md already exists, adopt.py never overwrites it: it writes `AGENTS.md.sdlc-proposed` beside it, and the doctor reads breach until a person merges the two.
@@ -62,6 +62,18 @@ Token counts are an estimate (characters divided by four) and are labelled so. N
 ## labels
 
 `python3 -m sdlc.labels <repo>`. Prints `gh label create` commands for the memory labels (`state/*`, `type/*`, `priority/now`, `priority/next`, `priority/later`, `risk/data-loss`, `risk/security`, `risk/cost`); it never runs them, and they never overwrite a label you already have. For a remote that is not GitHub, or no remote, it reads skipped and prints the list to create by hand. `area/*` labels name parts of your system, so the kit ships none.
+
+## digest
+
+`python3 -m sdlc digest <repo> [--since REF] [--stop-paths GLOB,...] [--branch NAME]`. The human's view of what landed. It lists the commits on the default branch since REF (default: the last 24 hours), one line each (short sha, subject, author), grouped by author. At the top, "Needs you" lists every commit carrying a `Stop-Class:` trailer and every commit touching a path that matches a stop path glob; then "Landed on green" lists the rest, with the counts. Stop paths come from `--stop-paths` or from `stop_paths:` in `.sdlc/overlay.yaml`:
+
+```yaml
+stop_paths:
+  - "billing/**"
+  - "**/migrations/**"
+```
+
+`*` matches within one folder, `**` across folders, and a glob with no `/` also matches a file name anywhere. Exit 0 clear (nothing needs you), 1 breach (something does), 2 cannot-measure (no git, not a repository, no default branch, a bad REF, or an unreadable overlay). Read-only; git is called only with local, read-only subcommands. It does not re-run the gate, and the review load it saves is unmeasured. The coordinator's end-of-day routine runs it.
 
 ## infer
 

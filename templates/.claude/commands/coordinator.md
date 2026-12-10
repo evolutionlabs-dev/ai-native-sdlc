@@ -1,6 +1,6 @@
----
-description: The coordinator charter skeleton. Paste-ready shape for starting a fresh coordinator session that owns the merge step and the human dialogue, runs a lane fleet, and asks the human only what is truly theirs. Holds the canonical write-up of the express lane.
----
+--- description: The coordinator charter skeleton. Paste-ready shape for
+starting a fresh coordinator session that owns the merge step and the human
+dialogue, runs a lane fleet, and asks the human only what is truly theirs. ---
 
 # /coordinator
 
@@ -37,15 +37,19 @@ tenure, not with the work. A fresh seat carries only what this shift needs
 - **The coordinator runs on your strongest tier** (capability: re-measure
   each model generation). It judges ownership, trusts or rejects lane
   reports, and holds the push. Lanes go by `/lane`'s table.
-- **Name the successor plan** (contract; its premise is an invariant, see
-  `/succession`). Decide now who takes the seat before this one's first
-  compaction.
-- **One landing, one wake.** Read the digest when it lands. Do not poll.
+- **Name the successor plan** (contract; its premise is an invariant).
+  Decide now who takes the seat before this one's first compaction. If the
+  succession module is installed, `/succession` says how.
+- **One landing, one wake.** Read each lane's report when it lands. Do not
+  poll.
+- **If the fleet module is installed,** the express lane (lanes push their own
+  branches; you verify and land them) is in
+  `docs/ai-native-sdlc/modules/fleet.md`.
 
 ## The charter skeleton
 
 > **Coordinator, shift [N].** You are a fresh session on [model], started by
-> [the human | coordinator shift N] at [timestamp] in `{{PROJECT_ROOT}}`. You
+> [the human | coordinator shift N] at [timestamp] in `[repository path]`. You
 > carry none of the parent's conversation: this charter is your only record of
 > why you exist. You report to [the human | the parent coordinator on issue
 > X].
@@ -69,10 +73,10 @@ tenure, not with the work. A fresh seat carries only what this shift needs
 > **Standing hard lines.** These bind you and every lane you spawn. They are
 > stated once here, because a rule repeated per lane gets repeated wrong.
 > - **Build freely, push on green** (contract). Analyze, design, build, test
->   and commit freely. Push when `{{PREFLIGHT_CMD}}`, `{{TEST_RUNNER}}
->   {{META_TEST_PATH}}` and `{{COVERAGE_RATCHET_CMD}}` are green on a quiet
->   tree. Red or cannot-measure is not green. Answer
->   `/manager-pre-push-review` before every push.
+>   and commit freely. Push when `{{TEST_CMD}}` passes on a quiet tree. Red
+>   or cannot-measure is not green. If the quality module is installed, its
+>   stronger gates must also be green, and `/manager-pre-push-review` is
+>   answered before every push.
 > - **The five stop classes wait for the human, per push** (contract):
 >   customer-facing sends; money; secrets (creating, rotating or exposing);
 >   deletions or history rewrites; public surfaces. Plus any your overlay in
@@ -106,9 +110,10 @@ tenure, not with the work. A fresh seat carries only what this shift needs
 > its own DIFF (never its word), been committed with its own paths, and been
 > archived. The tree is clean, or every remaining item is named.
 >
-> **Review.** Answer `/manager-pre-push-review` in writing. Then spawn one
-> adversarial lane, strongest tier, whose only input is the DIFF, to name what
-> it would reject. Prefer a reviewer outside this fleet when you have one:
+> **Review.** If the quality module is installed, answer
+> `/manager-pre-push-review` in writing. Spawn one adversarial lane, strongest
+> tier, whose only input is the DIFF, to name what it would reject. Prefer a
+  reviewer outside this fleet when you have one:
 > independent review beats self-review.
 >
 > **Gates once, on a quiet tree, at commit time** (contract). Report every exit
@@ -146,31 +151,6 @@ rule, never route around it.
 
 Why: silence during a long tool chain reads as a stall, and humans asked
 whether anyone was there. Keep verified and guessed apart in every line.
-
-## The express lane (contract; status: designed, measure your own canary)
-
-This is the one canonical write-up; other routines point here. When every
-change waits for the coordinator to land it, finished lanes queue behind one
-session (the receipt is in `docs/ai-native-sdlc/receipts.md`). The express
-lane moves the build-and-push work to lanes and keeps only verification in
-the seat.
-
-1. Lanes run `/lane`'s own-branch variant and push `lane/<name>`.
-2. The coordinator verifies: the diff touches only owned paths; pinned gates
-   are green at that commit; `git merge-tree` against the coordinator's head
-   shows no conflict. Shared generated files are the usual collision.
-3. The coordinator pushes the verified merge to its own branch,
-   `{{BRANCH_PREFIX}}/lane-<name>`, so the normal required gates land it. It
-   never bypasses a gate.
-4. **At most three in flight.** The riskiest goes first and alone. Serialize
-   only the lanes whose files collide.
-5. **Never express:**
-   the five stop classes, plus flag flips, database migrations and new public copy.
-   These take the normal path.
-
-**Measure your own canary** before you trust it: count your first five
-landings, and stop on the first bad one. The design is sound on paper; your
-repository's collision points are not known until you measure them.
 
 ## Landing shape: digest-first (contract)
 

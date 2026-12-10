@@ -3,11 +3,17 @@
 This is the brief for an agent working ON this repository. If you are
 adopting the method somewhere else, read
 [templates/AGENTS.md](templates/AGENTS.md) instead: that file is the
-method itself. This repository runs on it, so its rules apply here too.
+core of the method. This repository runs on it, so its rules apply here
+too.
 
 ## What lives where
 
-- `templates/`: the brief and the seven routines an adopter installs.
+- `templates/AGENTS.md` (the core brief), `templates/CLAUDE.md` and
+  `templates/.claude/commands/` (the `lane`, `coordinator` and
+  `end-of-day` routines): the core every adopter installs.
+- `templates/modules/<name>/`: the seven opt-in modules. Each has a
+  `brief.md` that opens with "**Adds:**" and "**You need it when:**",
+  and some have `commands/` holding the rest of the seven routines.
 - `docs/`: the guides, including `layers.md` and `receipts.md`.
 - `sdlc/`, `adopt.py`, `install.py`, `install.sh`: the tools that ship.
 - `scripts/kit_check.py`, `scripts/build_dist.py`, `tests/`: the kit's own gates. They ship in the release zip, so the kit can check itself from it; the installer does not copy them into a target.
@@ -23,12 +29,15 @@ python3 -m pytest -q
 python3 scripts/build_dist.py --check
 ```
 
-`kit_check` includes `consistency` (the prose brief and
-`sdlc/rules/upstream.yaml` agree on every rule's layer) and `statements`
-(where the kit names the Attention Factory statements, the brief lists all
-15, exactly and in order). Each check reads clear, breach or cannot-measure. Red is not green, and
-cannot-measure is not green either. If you changed anything that ships,
-run `python3 scripts/build_dist.py` and commit `dist/` with the change.
+`kit_check` reads the core brief and every module `brief.md`. It
+includes `consistency` (the prose briefs and `sdlc/rules/upstream.yaml`
+agree on every rule's layer), `statements` (where the kit names the
+Attention Factory statements, all 15 appear, exactly and in order), the
+routine count (the core's three plus four in modules, seven in all) and
+the core-size gate. Each check reads clear, breach or cannot-measure.
+Red is not green, and cannot-measure is not green either. If you
+changed anything that ships, run `python3 scripts/build_dist.py` and
+commit `dist/` with the change.
 
 ## Pushing
 
@@ -39,20 +48,30 @@ accepting: a person or the gates admit a change.
 
 ## Rules for changing rules
 
-- **The prose brief is canonical.** `templates/AGENTS.md` sets each
-  rule's wording and layer; `sdlc/rules/upstream.yaml` must agree, and
-  names the brief heading it mirrors in `section:`. Edit the brief first.
-- **Every rule keeps its layer.** A rule in `templates/AGENTS.md` carries
-  a `**Layer:**` line under its heading, and so does every `###`
+- **Core or module.** A new rule goes to a module unless it is an
+  invariant or push on green needs it. The core is every invariant plus
+  the least you need to push on green, and the core-size gate keeps it
+  there: `templates/AGENTS.md` stays at 10 KB or less and 6
+  placeholders or fewer. When the gate goes red, move a rule out; never
+  trim an invariant's clause to fit.
+- **Core routines stand alone.** A core routine never depends on module
+  text. A step that needs a module says "if the <name> module is
+  installed".
+- **The prose brief is canonical.** The core brief and the module
+  briefs set each rule's wording and layer; `sdlc/rules/upstream.yaml`
+  must agree, and names the brief heading it mirrors in `section:`.
+  Edit the brief first.
+- **Every rule keeps its layer.** Every rule heading, in the core and in
+  every module, carries a `**Layer:**` line, and so does every `###`
   subsection: invariant, contract, binding, or capability. Moving a rule
   between layers needs a stated reason.
 - **Rules with receipts.** A new rule names the incident that taught it,
   in one generalised sentence, and gives a one-line why. Add the receipt
-  to `docs/receipts.md`, naming the brief heading, tagged observed once,
-  observed repeatedly, or inferred.
+  to `docs/receipts.md`, naming the brief heading (and its module, if
+  any), tagged observed once, observed repeatedly, or inferred.
 - **Three states, no gate that cannot fail, judgment stays judgment.** A
   new check comes with a test that makes it go red.
-- **Tight.** Plain, short sentences, no em-dashes in new text. The brief
+- **Tight.** Plain, short sentences, no em-dashes in new text. The core
   should get shorter, not longer.
 - **Vendor-neutral.** "Your agent", "the coordinator". The old seat
   names fail the vocabulary check.

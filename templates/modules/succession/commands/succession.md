@@ -1,6 +1,7 @@
----
-description: Succession and re-certification for the coordinator seat. Name the successor before the first compaction, hand off through an audited living issue, examine against the record, and re-certify from source after every compaction. Holds the eight questions.
----
+--- description: Succession and re-certification for the coordinator seat.
+Name the successor before the first compaction, hand off through an audited
+living issue, examine against the record, and re-certify from source after
+every compaction. Holds the eight questions. ---
 
 # /succession
 
@@ -71,8 +72,8 @@ reads the hand-off:
 
 1. The project brief (`AGENTS.md`) and its standing rules, including retired
    ones, so nothing retired is taught as live.
-2. The seven routines in your commands directory (`.claude/commands/` by
-   default).
+2. The routines in your commands directory (`.claude/commands/` by
+   default), and the module briefs in `docs/ai-native-sdlc/modules/`.
 3. The plan of record and its whole comment trail. A skim is not a read.
 4. Only then the hand-off issue and the pinned comment.
 

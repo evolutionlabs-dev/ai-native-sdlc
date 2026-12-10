@@ -42,13 +42,21 @@ INFO = "INFO"
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", "venv", "node_modules", ".ruff_cache"}
 BINARY_SUFFIXES = {".zip", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".pyc", ".whl", ".gz", ".tar"}
 
-ROUTINES = ["lane", "morning", "end-of-day", "manager-pre-push-review", "ship-and-verify", "coordinator", "succession"]
+# 3 core routines and 4 in modules: 7 in all.
+CORE_ROUTINES = ["lane", "coordinator", "end-of-day"]
+MODULE_ROUTINES = {"succession": ["succession"], "done": ["morning", "ship-and-verify"],
+                   "quality": ["manager-pre-push-review"]}
+ROUTINES = CORE_ROUTINES + [r for rs in MODULE_ROUTINES.values() for r in rs]
 LAYER_ALLOW = {"how to read this file", "read this first", "closing note"}
 LAYER_VALUES = ("invariant", "contract", "binding", "capability")
 PLACEHOLDER_ALLOW = {"PLACEHOLDER"}  # the generic name the docs use to talk about placeholders
 SCRUB_FILE = "scripts/scrub_terms.sha256"
 RULES_FILE = "sdlc/rules/upstream.yaml"
 BRIEF_FILE = "templates/AGENTS.md"
+MODULES_DIR = "templates/modules"
+CORE_MAX_BYTES = 10240  # 10 KB: the boot cost every session pays, which wrapping cannot shrink
+WRAP_MAX = 80
+CORE_MAX_PLACEHOLDERS = 6
 INSTALLED_DOCS = "docs/ai-native-sdlc/"  # where install.py puts the kit's docs/ in a target
 STATEMENTS = ["CONSTRUCTOR", "HYPERGRAPH", "STATUS", "ATTENTION", "ADJACENCY", "HISTORY", "WATCH",
               "OUTPUT", "DELTA", "REPLAY", "EXPANSION", "STOP", "MEASURES", "BOUNDARY", "CLOSURE"]
@@ -133,6 +141,22 @@ def strip_code(text: str) -> str:
             continue
         out.append("" if fenced else re.sub(r"`[^`]*`", "", line))
     return "\n".join(out)
+
+
+def module_briefs(root: Path) -> tuple[list[str], str]:
+    """(rel paths of every templates/modules/<name>/brief.md, '' or why they cannot be read)."""
+    mdir = root / MODULES_DIR
+    if not mdir.is_dir():
+        return [], f"{MODULES_DIR}/ is missing, so the module briefs cannot be checked"
+    briefs = sorted(rel(root, d / "brief.md") for d in mdir.iterdir() if d.is_dir() and (d / "brief.md").is_file())
+    if not briefs:
+        return [], f"{MODULES_DIR}/ holds no <name>/brief.md to check"
+    return briefs, ""
+
+
+def brief_line(text: str, label: str) -> str:
+    m = re.search(r"^\*\*%s:\*\*\s*(.+?)\s*$" % re.escape(label), text, re.M)
+    return m.group(1) if m else ""
 
 
 # ---------------------------------------------------------------- 1 version
@@ -252,28 +276,60 @@ def brief_sections(text: str) -> list[tuple[int, str, str, str | None, list[str]
 
 
 def check_layers(root: Path) -> Result:
+    """Every ## and ### rule heading in the core brief and in every module brief carries a layer."""
     name = "layers"
     path = root / BRIEF_FILE
     if not path.is_file():
         return Result(name, CANNOT, "templates/AGENTS.md is missing")
+    briefs, why = module_briefs(root)
+    if why:
+        return Result(name, CANNOT, why)
     rules = 0
+    core_rules = 0
     problems = []
-    for lineno, level, heading, layer, window in brief_sections(path.read_text(encoding="utf-8")):
-        if heading.lower().rstrip(".:") in LAYER_ALLOW:
-            continue
-        rules += 1
-        if layer is None:
-            bad = [w.strip() for w in window if w.strip().lower().startswith("**layer:**")]
-            why = f"has a Layer line with an unknown value: {bad[0]!r}" if bad else "has no **Layer:** line within 4 lines"
-            problems.append(f"templates/AGENTS.md:{lineno} '{level} {heading}' {why}")
-    if rules == 0:
+    for r in [BRIEF_FILE] + briefs:
+        text = (root / r).read_text(encoding="utf-8")
+        if r != BRIEF_FILE:
+            mod = r.split("/")[-2]
+            first = next((l.strip() for l in text.splitlines() if l.strip()), "")
+            if first != f"# Module: {mod}":
+                problems.append(f"{r}:1 opens with {first!r}, not '# Module: {mod}'")
+            for label in ("Adds", "You need it when"):
+                if not brief_line(text, label):
+                    problems.append(f"{r} has no '**{label}:**' line")
+        for lineno, level, heading, layer, window in brief_sections(text):
+            if heading.lower().rstrip(".:") in LAYER_ALLOW:
+                continue
+            rules += 1
+            core_rules += r == BRIEF_FILE
+            if layer is None:
+                bad = [w.strip() for w in window if w.strip().lower().startswith("**layer:**")]
+                why = f"has a Layer line with an unknown value: {bad[0]!r}" if bad else "has no **Layer:** line within 4 lines"
+                problems.append(f"{r}:{lineno} '{level} {heading}' {why}")
+    for d in sorted((root / MODULES_DIR).iterdir()):
+        if d.is_dir() and not (d / "brief.md").is_file():
+            problems.append(f"{rel(root, d)}/ has no brief.md")
+    if core_rules == 0:
         return Result(name, CANNOT, "templates/AGENTS.md has no rule headings to check")
+    scope = f"the core and {len(briefs)} module brief(s)"
     if problems:
-        return Result(name, BREACH, f"{len(problems)} of {rules} rules lack a valid layer", problems)
-    return Result(name, CLEAR, f"all {rules} rules carry a layer")
+        return Result(name, BREACH, f"{len(problems)} problem(s) in {rules} rules across {scope}", problems)
+    return Result(name, CLEAR, f"all {rules} rules across {scope} carry a layer; every module brief opens "
+                               "with its name, Adds and You need it when")
 
 
 # ---------------------------------------------------------------- 3 placeholders
+
+def table_placeholders(text: str) -> set[str]:
+    """Placeholder names in the first column of every markdown table row, outside fences."""
+    out: set[str] = set()
+    for line in strip_fences(text).splitlines():
+        cells = line.strip().split("|")
+        if len(cells) < 3 or not line.strip().startswith("|"):
+            continue
+        out.update(PLACEHOLDER_RE.findall(cells[1]))
+    return out
+
 
 def check_placeholders(root: Path) -> Result:
     name = "placeholders"
@@ -292,13 +348,17 @@ def check_placeholders(root: Path) -> Result:
         for lineno, line in enumerate(t.splitlines(), 1):
             for m in PLACEHOLDER_RE.finditer(line):
                 used.setdefault(m.group(1), f"{rel(root, p)}:{lineno}")
-    guide_text = guide.read_text(encoding="utf-8")
+    documented = table_placeholders(guide.read_text(encoding="utf-8"))
     problems = []
+    if used and not documented:
+        problems.append("docs/getting-started.md has no placeholder table (a row whose first column names a "
+                        "placeholder)")
     for ph in sorted(used):
-        if ph in PLACEHOLDER_ALLOW:
+        if ph in PLACEHOLDER_ALLOW or not documented:
             continue
-        if not re.search(r"(?<![A-Z0-9_])%s(?![A-Z0-9_])" % re.escape(ph), guide_text):
-            problems.append(f"{{{{{ph}}}}} (first used at {used[ph]}) is not documented in docs/getting-started.md")
+        if ph not in documented:
+            problems.append(f"{{{{{ph}}}}} (first used at {used[ph]}) has no row in the placeholder table "
+                            "in docs/getting-started.md")
 
     # Outside templates/ and docs/: an unresolved placeholder is an accident,
     # except in inline code or fenced examples in the three top-level prose
@@ -320,7 +380,8 @@ def check_placeholders(root: Path) -> Result:
         return Result(name, BREACH, f"{len(problems)} placeholder problem(s)", problems)
     if not used:
         return Result(name, CLEAR, "templates use no placeholders; none stray outside templates/ and docs/")
-    return Result(name, CLEAR, f"{len(used)} placeholder(s) documented; none stray outside templates/ and docs/")
+    return Result(name, CLEAR, f"{len(used)} placeholder(s) in templates/ each have a row in the "
+                               "getting-started table; none stray outside templates/ and docs/")
 
 
 # ---------------------------------------------------------------- 4 links
@@ -354,15 +415,23 @@ def _path_candidates(root: Path, src: Path, r: str, path_part: str, backticked: 
         # Template files land at the adopter's repo root, so a path may be
         # relative to templates/ as an install root.
         cands.append(templates / path_part)
-    if path_part.startswith(INSTALLED_DOCS):
+    if path_part.startswith(INSTALLED_DOCS + "modules/"):
+        # install.py puts templates/modules/<name>/brief.md at docs/ai-native-sdlc/modules/<name>.md.
+        stem = Path(path_part).stem
+        cands.append(root / MODULES_DIR / stem / "brief.md")
+    elif path_part.startswith(INSTALLED_DOCS):
         # install.py copies the kit's docs/ to docs/ai-native-sdlc/.
         cands.append(root / "docs" / path_part[len(INSTALLED_DOCS):])
+    if r.startswith(MODULES_DIR + "/") and r.endswith("/brief.md"):
+        # An installed module brief sits in docs/ai-native-sdlc/modules/, beside the guides' folder.
+        cands.append(Path(os.path.normpath(root / "docs" / "modules" / path_part)))
     if backticked:
         # Prose names files by their path in the kit or in an installed
         # repository; a bare routine name means its routine file.
         cands += [root / path_part, templates / path_part]
         if "/" not in path_part:
             cands.append(templates / ".claude" / "commands" / path_part)
+            cands += sorted((root / MODULES_DIR).glob("*/commands/" + path_part))
     return cands
 
 
@@ -459,50 +528,131 @@ def check_emdash(root: Path) -> Result:
 # ---------------------------------------------------------------- 7 routines
 
 COUNT_RE = re.compile(
-    r"\b(%s|\d{1,2})\b(?:[\s-]+[A-Za-z-]+){0,3}?[\s-]+(?:routines|rituals)\b" % "|".join(NUMBER_WORDS),
+    r"\b(%s|\d{1,2})\b((?:[\s-]+[A-Za-z-]+){0,3}?)[\s-]+(?:routines|rituals)\b" % "|".join(NUMBER_WORDS),
     re.I,
 )
 
 
-def routine_counts(text: str) -> list[int]:
+def routine_claims(text: str) -> list[tuple[int, str]]:
+    """(number, 'core' | 'module' | 'total') for every 'N ... routines' phrase outside code."""
     flat = re.sub(r"\s+", " ", strip_code(text))
     out = []
     for m in COUNT_RE.finditer(flat):
         w = m.group(1).lower()
-        out.append(int(w) if w.isdigit() else NUMBER_WORDS[w])
+        middle = m.group(2).lower()
+        kind = "core" if "core" in middle else "module" if "module" in middle else "total"
+        out.append((int(w) if w.isdigit() else NUMBER_WORDS[w], kind))
     return out
 
 
+def routine_counts(text: str) -> list[int]:
+    return [n for n, _ in routine_claims(text)]
+
+
 def check_routines(root: Path) -> Result:
+    """3 core routines in templates/.claude/commands/, 4 in modules: 7, and the docs say 7."""
     name = "routines"
     cmd_dir = root / "templates" / ".claude" / "commands"
     if not cmd_dir.is_dir():
         return Result(name, CANNOT, "templates/.claude/commands/ is missing")
-    present = sorted(p.stem for p in cmd_dir.glob("*.md"))
+    if not (root / MODULES_DIR).is_dir():
+        return Result(name, CANNOT, f"{MODULES_DIR}/ is missing, so the module routines cannot be counted")
     problems = []
-    for r in ROUTINES:
+    present = sorted(p.stem for p in cmd_dir.glob("*.md"))
+    for r in CORE_ROUTINES:
         if r not in present:
-            problems.append(f"templates/.claude/commands/{r}.md is missing")
+            problems.append(f"templates/.claude/commands/{r}.md is missing (a core routine)")
     for s in present:
-        if s not in ROUTINES:
-            problems.append(f"templates/.claude/commands/{s}.md is not one of the {len(ROUTINES)} routines")
+        if s not in CORE_ROUTINES:
+            home = next((m for m, rs in MODULE_ROUTINES.items() if s in rs), None)
+            where = f"; it belongs in {MODULES_DIR}/{home}/commands/" if home else ""
+            problems.append(f"templates/.claude/commands/{s}.md is not one of the {len(CORE_ROUTINES)} core routines"
+                            + where)
+    found_modules = 0
+    for mod, expected in MODULE_ROUTINES.items():
+        mdir = root / MODULES_DIR / mod / "commands"
+        have = sorted(p.stem for p in mdir.glob("*.md")) if mdir.is_dir() else []
+        for r in expected:
+            if r in have:
+                found_modules += 1
+            else:
+                problems.append(f"{MODULES_DIR}/{mod}/commands/{r}.md is missing")
+    for p in sorted((root / MODULES_DIR).glob("*/commands/*.md")):
+        mod = p.parent.parent.name
+        if p.stem not in MODULE_ROUTINES.get(mod, []):
+            problems.append(f"{rel(root, p)} is not one of the {len(ROUTINES)} routines")
+    expect = {"core": len(CORE_ROUTINES), "module": len(ROUTINES) - len(CORE_ROUTINES), "total": len(ROUTINES)}
     missing = []
     for doc in ("README.md", "docs/getting-started.md"):
         path = root / doc
         if not path.is_file():
             missing.append(f"{doc} is missing")
             continue
-        counts = routine_counts(path.read_text(encoding="utf-8"))
-        if not counts:
+        claims = routine_claims(path.read_text(encoding="utf-8"))
+        if not claims:
             missing.append(f"{doc} names no routine count")
-        for c in counts:
-            if c != len(ROUTINES):
-                problems.append(f"{doc} names {c} routines; the kit has {len(ROUTINES)}")
+            continue
+        if not any(kind == "total" for _, kind in claims):
+            problems.append(f"{doc} does not state the total, {len(ROUTINES)} routines")
+        for n, kind in claims:
+            if n != expect[kind]:
+                what = {"core": "core routines", "module": "module routines", "total": "routines"}[kind]
+                problems.append(f"{doc} names {n} {what}; the kit has {expect[kind]}")
     if problems:
         return Result(name, BREACH, f"{len(problems)} routine problem(s)", problems + missing)
     if missing:
         return Result(name, CANNOT, "could not read the routine count everywhere", missing)
-    return Result(name, CLEAR, f"all {len(ROUTINES)} routine files exist; README and getting-started say {len(ROUTINES)}")
+    return Result(name, CLEAR, f"{len(CORE_ROUTINES)} core + {found_modules} in modules = {len(ROUTINES)} routine "
+                               f"files; README and getting-started say {len(ROUTINES)}")
+
+
+# ---------------------------------------------------------------- 7b core-size
+
+def check_core_size(root: Path) -> Result:
+    """The core brief stays at most 10,240 bytes and at most 6 distinct placeholders."""
+    name = "core-size"
+    path = root / BRIEF_FILE
+    if not path.is_file():
+        return Result(name, CANNOT, f"{BRIEF_FILE} is missing")
+    data = path.read_bytes()
+    size = len(data)
+    names = sorted(set(PLACEHOLDER_RE.findall(data.decode("utf-8", "replace"))) - PLACEHOLDER_ALLOW)
+    problems = []
+    if size > CORE_MAX_BYTES:
+        problems.append(f"{BRIEF_FILE} is {size} bytes; the core holds at most {CORE_MAX_BYTES} "
+                        "(move a contract into a module)")
+    if len(names) > CORE_MAX_PLACEHOLDERS:
+        problems.append(f"{BRIEF_FILE} uses {len(names)} distinct placeholders; the core holds at most "
+                        f"{CORE_MAX_PLACEHOLDERS}: " + ", ".join(names))
+    summary = f"{size} bytes (max {CORE_MAX_BYTES}), {len(names)} placeholders (max {CORE_MAX_PLACEHOLDERS})"
+    if problems:
+        return Result(name, BREACH, summary, problems)
+    return Result(name, CLEAR, summary, ["placeholders: " + (", ".join(names) or "none")])
+
+
+# ---------------------------------------------------------------- 7c wrap
+
+def check_wrap(root: Path) -> Result:
+    """No prose line in templates/**/*.md runs past 80 characters (fenced code and table rows excepted)."""
+    name = "wrap"
+    templates = root / "templates"
+    if not templates.is_dir():
+        return Result(name, CANNOT, "templates/ is missing")
+    files = [(p, t) for p, t in text_files(templates) if p.suffix.lower() == ".md"]
+    if not files:
+        return Result(name, CANNOT, "templates/ holds no markdown to check")
+    long_lines = []
+    for p, t in files:
+        for lineno, line in enumerate(strip_fences(t).split("\n"), 1):
+            if line.lstrip().startswith("|"):
+                continue
+            if len(line) > WRAP_MAX:
+                long_lines.append(f"{rel(root, p)}:{lineno} is {len(line)} characters")
+    if long_lines:
+        return Result(name, BREACH, f"{len(long_lines)} line(s) over {WRAP_MAX} characters in {len(files)} "
+                                    "template file(s)", long_lines)
+    return Result(name, CLEAR, f"every prose line in {len(files)} template file(s) is {WRAP_MAX} characters "
+                               "or fewer (fences and table rows excepted)")
 
 
 # ---------------------------------------------------------------- 8 scrub
@@ -622,11 +772,14 @@ def _load_rules(root: Path):
 
 
 def check_consistency(root: Path) -> Result:
-    """Every rule in the rules file mirrors a brief heading, at the same layer."""
+    """Every rule in the rules file mirrors a heading in the core or a module brief, at the same layer."""
     name = "consistency"
     missing = [f for f in (RULES_FILE, BRIEF_FILE) if not (root / f).is_file()]
     if missing:
         return Result(name, CANNOT, "missing input: " + ", ".join(missing))
+    briefs, why = module_briefs(root)
+    if why:
+        return Result(name, CANNOT, why)
     try:
         data = _load_rules(root)
     except ValueError as exc:
@@ -634,10 +787,15 @@ def check_consistency(root: Path) -> Result:
     rules = data.get("rules") if isinstance(data, dict) else None
     if not isinstance(rules, list) or not rules:
         return Result(name, CANNOT, f"{RULES_FILE} holds no rules to compare")
-    sections = {}
-    for lineno, level, heading, layer, _ in brief_sections((root / BRIEF_FILE).read_text(encoding="utf-8")):
-        sections.setdefault(heading, (lineno, level, layer))
-    problems = []
+    sections: dict[str, list[tuple[str, int, str, str | None]]] = {}
+    for r in [BRIEF_FILE] + briefs:
+        seen = set()
+        for lineno, level, heading, layer, _ in brief_sections((root / r).read_text(encoding="utf-8")):
+            if heading not in seen:
+                seen.add(heading)
+                sections.setdefault(heading, []).append((r, lineno, level, layer))
+    where = "the core or a module brief"
+    problems, found = [], []
     for i, rule in enumerate(rules, 1):
         rid = rule.get("id", f"#{i}") if isinstance(rule, dict) else f"#{i}"
         if not isinstance(rule, dict):
@@ -646,20 +804,31 @@ def check_consistency(root: Path) -> Result:
         section = str(rule.get("section") or "").strip()
         layer = str(rule.get("layer") or "").strip().lower()
         if not section:
-            problems.append(f"rule {rid!r} names no section: heading in {BRIEF_FILE}")
+            problems.append(f"rule {rid!r} names no section: heading in {where}")
             continue
         if section not in sections:
-            problems.append(f"rule {rid!r} mirrors '{section}', which is not a ## or ### heading in {BRIEF_FILE}")
+            problems.append(f"rule {rid!r} mirrors '{section}', which is not a ## or ### heading in {BRIEF_FILE} "
+                            f"or any {MODULES_DIR}/<name>/brief.md")
             continue
-        lineno, level, brief_layer = sections[section]
+        hits = sections[section]
+        if len(hits) > 1:
+            problems.append(f"rule {rid!r} mirrors '{section}', which is a heading in {len(hits)} briefs: "
+                            + ", ".join(f"{f}:{n}" for f, n, _, _ in hits))
+            continue
+        f, lineno, level, brief_layer = hits[0]
         if brief_layer is None:
-            problems.append(f"rule {rid!r}: '{level} {section}' ({BRIEF_FILE}:{lineno}) has no valid Layer line")
+            problems.append(f"rule {rid!r}: '{level} {section}' ({f}:{lineno}) has no valid Layer line")
         elif brief_layer != layer:
             problems.append(f"rule {rid!r} is {layer or 'unlabelled'} but '{level} {section}' "
-                            f"({BRIEF_FILE}:{lineno}) is {brief_layer}")
+                            f"({f}:{lineno}) is {brief_layer}")
+        else:
+            found.append(f"{rid}: {f}:{lineno} '{level} {section}' ({layer})")
     if problems:
-        return Result(name, BREACH, f"{len(problems)} of {len(rules)} rule(s) disagree with the brief", problems)
-    return Result(name, CLEAR, f"all {len(rules)} rules mirror a brief heading at the same layer")
+        return Result(name, BREACH, f"{len(problems)} of {len(rules)} rule(s) disagree with the briefs",
+                      problems + found)
+    in_modules = sum(1 for d in found if f" {MODULES_DIR}/" in d)
+    return Result(name, CLEAR, f"all {len(rules)} rules mirror a brief heading at the same layer "
+                               f"({len(rules) - in_modules} in the core, {in_modules} in modules)", found)
 
 
 # ---------------------------------------------------------------- 10 statements
@@ -679,7 +848,7 @@ def brief_statement_list(text: str) -> list[str] | None:
 
 
 def check_statements(root: Path) -> Result:
-    """If anything names an Attention Factory statement, the brief lists all 15, in order."""
+    """If anything names an Attention Factory statement, a brief (core or module) lists all 15, in order."""
     name = "statements"
     brief = root / BRIEF_FILE
     if not brief.is_file():
@@ -693,10 +862,16 @@ def check_statements(root: Path) -> Result:
             naming.append(r)
     if not naming:
         return Result(name, SKIPPED, "no file names an Attention Factory statement, so there is no list to hold")
-    got = brief_statement_list(brief.read_text(encoding="utf-8"))
+    briefs, _ = module_briefs(root)
+    got, where = None, None
+    for r in [BRIEF_FILE] + briefs:
+        lst = brief_statement_list((root / r).read_text(encoding="utf-8"))
+        if lst is not None and (got is None or len(lst) > len(got)):
+            got, where = lst, r
     details = [f"named in: {', '.join(naming)}"]
     if got is None:
-        return Result(name, BREACH, f"{len(naming)} file(s) name a statement but {BRIEF_FILE} lists none", details)
+        return Result(name, BREACH, f"{len(naming)} file(s) name a statement but no brief lists them "
+                                    f"({BRIEF_FILE} lists none, nor does any module brief)", details)
     if got != STATEMENTS:
         extra = [n for n in got if n not in STATEMENTS]
         lost = [n for n in STATEMENTS if n not in got]
@@ -706,8 +881,8 @@ def check_statements(root: Path) -> Result:
             details.append("missing: " + ", ".join(lost))
         if not extra and not lost:
             details.append("order differs: " + ", ".join(got))
-        return Result(name, BREACH, f"{BRIEF_FILE} does not list exactly the 15 statements in order", details)
-    return Result(name, CLEAR, f"{BRIEF_FILE} lists the 15 statements in order; named in {len(naming)} file(s)",
+        return Result(name, BREACH, f"{where} does not list exactly the 15 statements in order", details)
+    return Result(name, CLEAR, f"{where} lists the 15 statements in order; named in {len(naming)} file(s)",
                   details)
 
 
@@ -721,6 +896,8 @@ CHECKS = {
     "vocabulary": check_vocabulary,
     "em-dash": check_emdash,
     "routines": check_routines,
+    "core-size": check_core_size,
+    "wrap": check_wrap,
     "scrub": check_scrub,
     "consistency": check_consistency,
     "statements": check_statements,

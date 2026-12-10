@@ -32,7 +32,9 @@ dashboard. File size alone reads green through a tripling of the fleet.
 
 **Measure per audience.** A builder lane, a recon lane, another agent
 tool and a human reading cold do not load the same payload. One global
-number hides where to cut.
+number hides where to cut. With the kit's core and modules, a seat's
+payload is the core `AGENTS.md` plus whichever module briefs it is told
+to read; measure that set, not the core alone.
 
 **Never let one counter wear another's label.** Every count names the
 counter that made it. If the counter you got is not the one you asked
@@ -80,6 +82,12 @@ Nobody types a bar, and nobody edits a computed one to go green. The
 same holds for the rule count and for every other governor: derive it
 from measurement, or re-date it with the missing measurement named.
 
+The kit's own core-size gate (10 KB or less, 6 placeholders or
+fewer) is a typed number, and it carries exactly this risk. It is a
+scope limit on what may enter the core, not a payload bar. When it goes
+red, move a rule that is neither an invariant nor needed for push on
+green into a module. Never trim an invariant's clause to fit.
+
 ## The kernel: a selection of pointers, never a copy
 
 **Layer:** contract
@@ -95,7 +103,7 @@ it. Per rule:
 ```yaml
 - id: one-branch-per-agent           # stable slug, never renamed
   band: "Branches and the shared tree"
-  anchor: "Many Agents, One Tree"     # an exact heading in AGENTS.md
+  anchor: "Many Agents, One Tree"     # an exact heading in AGENTS.md or a module brief
   keep:                               # verbatim substrings under that heading
     - "One uniquely named branch per agent."
   record: "docs/decisions/branch-per-agent.md"  # one hop to the reasoning

@@ -1,5 +1,6 @@
----
-description: Daily operational check. Sync, grade what shipped against the merge log, audit the quality gates and DONE holds, patrol workflow, deploy and artifact health, archive finished lanes, work the queue, and name one target.
+--- description: Daily operational check. Sync, grade what shipped against the
+merge log, audit the quality gates and DONE holds, patrol workflow, deploy and
+artifact health, archive finished lanes, work the queue, and name one target.
 ---
 
 # /morning
@@ -15,9 +16,10 @@ git fetch origin {{DEFAULT_BRANCH}} && git merge origin/{{DEFAULT_BRANCH}}
 ```
 
 Work on a `{{BRANCH_PREFIX}}/*` branch; create one if needed. If you are the
-coordinator and your context compacted since you last worked, run
-`/succession` re-certification before any push or send. Your summary of
-yesterday is carried, not checked.
+coordinator and your context compacted since you last worked, re-read the
+record before any push or send; if the succession module is installed, run
+`/succession` re-certification first. Your summary of yesterday is carried,
+not checked.
 
 ## Step 1: What shipped, graded against the merge log (contract)
 
@@ -47,7 +49,7 @@ every day:
 - **The critical-defect gauge.** Check it held its floor over the last few
   days, and name any new defect class.
 - **DONE holds.** Each class's hold window is derived, never picked by feel
-  (see the DONE section of `AGENTS.md`). Flag any class that crossed its
+  (see `docs/ai-native-sdlc/modules/done.md`). Flag any class that crossed its
   window and any that backslid. A class at the cap reads "extended watch".
 - **Alerts.** Diff today's alerts against the newest frozen baseline, found
   by lookup, never a hard-coded date. A hard-coded date one day points at a

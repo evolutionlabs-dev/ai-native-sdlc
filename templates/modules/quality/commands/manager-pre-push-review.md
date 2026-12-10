@@ -1,12 +1,14 @@
----
-description: The nine questions the coordinator answers in writing before ANY push under push-on-green. Verify, memory surface, house protocols, retirement, coverage, architecture anchor, direction, walk it as a user, security. Then push, or ask the human only for a stop class.
----
+--- description: The nine questions the coordinator answers in writing before
+ANY push under push-on-green. Verify, memory surface, house protocols,
+retirement, coverage, architecture anchor, direction, walk it as a user,
+security. Then push, or ask the human only for a stop class. ---
 
 # /manager-pre-push-review
 
 Nine questions a human manager kept asking by hand, written down so the
 coordinator asks them unprompted. Run it before ANY push: after the gates are
-green, before `/ship-and-verify`. Under push-on-green this review is what
+green, before you push (through `/ship-and-verify` if the done module is
+installed). Under push-on-green this review is what
 earns the push; the human is asked only when a stop class applies.
 
 **Where it sits.** Pre-commit hygiene asks whether the repo is structurally
@@ -208,8 +210,8 @@ it becomes live. Filed as a follow-up."
 Write the nine answers in order: what you ran, what it said, what you
 concluded. Name anything you found and did not fix, and whose it is.
 
-- **No stop class applies, and the gates are green on a quiet tree** → push
-  through `/ship-and-verify`. No human ask.
+- **No stop class applies, and the gates are green on a quiet tree** → push,
+  through `/ship-and-verify` if the done module is installed. No human ask.
 - **One of the five stop classes applies** (see "Build Freely, Push on
   Green" in `AGENTS.md`) → ask the human once, naming the class, your
   recommendation, and the review above as evidence. A yes covers this push

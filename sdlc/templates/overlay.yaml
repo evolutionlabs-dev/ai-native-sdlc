@@ -11,4 +11,10 @@
 #     text: Describe the rule in one or two plain sentences.
 #     why: One line on what went wrong without it.
 # drop: []
+#
+# Paths whose changes a person should see, whatever the commit says.
+# `python3 -m sdlc digest .` lists commits touching them under "Needs you".
+# stop_paths:
+#   - "billing/**"
+#   - "**/migrations/**"
 version: 1

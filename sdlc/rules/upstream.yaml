@@ -1,7 +1,8 @@
 # The practice as data. adopt.py renders AGENTS.md from this file plus the
 # adopter's .sdlc/overlay.yaml. Fields: id (stable slug, never renamed),
-# band (the section), title, section (the heading in the kit's prose brief,
-# templates/AGENTS.md, that this rule mirrors), layer (invariant | contract |
+# band (the section), title, section (the heading this rule mirrors in the
+# kit's prose brief: the core templates/AGENTS.md or a module's
+# templates/modules/<name>/brief.md), layer (invariant | contract |
 # binding | capability), keep (an overlay may not drop or rewrite it), gate
 # (the mechanical check behind it, or none), needs (inferred values it uses),
 # text, why. The prose brief is canonical: each rule has the layer of its
@@ -103,7 +104,7 @@ rules:
   - id: run-tests
     band: Before you push
     title: Run the tests
-    section: Bring Your Own Gates
+    section: Build Freely, Push on Green
     layer: contract
     gate: sdlc.gate
     text: "Run `{{test_command}}` and read the counts, not just the exit code."
@@ -127,9 +128,10 @@ rules:
     gate: sdlc.gate
     text: >
       Analyse, design, build, test and commit freely. The coordinator pushes
-      when preflight, the meta-suite and the coverage ratchet are green on a
-      quiet tree. Red is not green; cannot-measure is not green.
-      `python3 -m sdlc.gate .` is a minimal version of that gate.
+      when your test command passes on a quiet tree; the pre-push hook
+      enforces it, and the quality module adds stronger gates. Red is not
+      green; cannot-measure is not green. `python3 -m sdlc.gate .` is a
+      minimal version of that gate.
     why: The gate, not a mood, decides when work leaves the machine.
 
   - id: one-verdict
