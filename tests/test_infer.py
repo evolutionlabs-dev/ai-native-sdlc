@@ -106,7 +106,7 @@ def test_test_command_names_the_python_on_path(py_repo, monkeypatch):
     only3 = {"python3": "/usr/bin/python3"}
     monkeypatch.setattr(mod.shutil, "which", lambda name: only3.get(name))
     v = infer(py_repo)["test_command"]
-    assert v.value == "python3 -m pytest" and "python3: no python on PATH" in v.source
+    assert v.value == "python3 -m pytest" and "(used python3: no `python` on PATH)" in v.source
     both = {"python": "/usr/bin/python", "python3": "/usr/bin/python3"}
     monkeypatch.setattr(mod.shutil, "which", lambda name: both.get(name))
     assert infer(py_repo)["test_command"].value == "python -m pytest"

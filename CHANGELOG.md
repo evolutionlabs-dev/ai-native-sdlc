@@ -49,7 +49,9 @@ Added:
 - **The gate guards itself.** A commit that edits `.sdlc/stop-paths` or
   the digest is a stop class; stop paths are read from the remote default
   branch as well as the working copy; an approval from the commit's own
-  author does not count. `--hook` also works on a repository adopted with
+  author does not count. A push that rewrites or deletes the default
+  branch is blocked by what it does, until a person other than the author
+  approves it. `--hook` also works on a repository adopted with
   `adopt.py`.
 - **The core-size gate.** `kit_check` fails if the core brief passes 10
   KB or 6 distinct placeholders, and any template line passes 80

@@ -21,7 +21,9 @@ the current directory. It sorts them four ways:
               default branch) with commits the default branch does not
               have: its name, commits ahead, last author and the age of its
               last commit, flagged "needs you" when any of those commits is
-              in a stop class with no valid approval. Flagged branches come
+              in a stop class with no valid approval. Each approved
+              stop-class commit shows "approved by <name>", so a forged
+              name is visible before it lands. Flagged branches come
               first, then the oldest. ``--no-branches`` skips this; with no
               remotes it is skipped quietly. This is the queue: the view of
               the pull-request flood.
@@ -462,9 +464,10 @@ def waiting_branches(root: Path, ref: str, branch: str, globs: list[str],
         tip = _git(root, "rev-parse", "--verify", "-q", refname + "^{commit}").stdout.strip()
         last = next((c for c in commits if c.sha == tip), commits[0])
         needs = [c for c in commits if c.needs_you]
+        approved = [c for c in commits if c.flagged and not c.needs_you]
         out.append({"name": short, "ahead": len(commits), "author": last.author,
                     "age": max(0, int(now - last.when)) if last.when else None,
-                    "needs": needs, "commits": commits})
+                    "needs": needs, "approved": approved, "commits": commits})
     out.sort(key=lambda b: (not b["needs"], -(b["age"] or 0), b["name"]))
     return out
 
@@ -553,6 +556,12 @@ def _waiting(d: dict) -> list[str]:
             out.append(f"                 {c.short}  {c.subject}: {_why(c)}; {_unapproved(c)}")
         if len(b["needs"]) > 3:
             out.append(f"                 and {len(b['needs']) - 3} more commit(s) that need you")
+        # The approver's name, in the queue, before it lands: a forged one is visible here.
+        for c in b.get("approved", [])[:3]:
+            out.append(f"                 {c.short}  {c.subject}: {_why(c)}; "
+                       f"approved by {', '.join(c.valid_approvals)} (author {c.author})")
+        if len(b.get("approved", [])) > 3:
+            out.append(f"                 and {len(b['approved']) - 3} more approved commit(s)")
     return out
 
 

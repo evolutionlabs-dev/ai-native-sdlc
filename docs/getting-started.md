@@ -87,9 +87,15 @@ no kit and no pip. On every push it does two things, cheapest first:
    `.sdlc/stop-paths`, blocks the push as "needs you" unless it carries an
    `Approved-by:` trailer. A human approves by adding that trailer
    (`git commit --amend --trailer 'Approved-by: <name>'`), which is the
-   record. `SDLC_APPROVED=<name> git push` approves one push but writes
+   record. The amend happens before the commit is pushed, so it never
+   rewrites a shared commit; once a commit is on the remote, approve with
+   `SDLC_APPROVED` instead. `SDLC_APPROVED=<name> git push` approves one push but writes
    nothing into history, so the digest will still list those commits
    under "Needs you"; prefer the trailer.
+   A push that rewrites the default branch's history (not a fast-forward)
+   or deletes it is blocked the same way, by what it does, with no label.
+   No commit can carry a trailer for that, so a person approves it with
+   `SDLC_APPROVED=<name>`. Lane branches stay free to rebase.
 2. **Tests.** It runs your test command on the commit you have checked
    out and blocks the push when the tests fail (breach), and when the
    command cannot run or the tree is not quiet (cannot-measure).

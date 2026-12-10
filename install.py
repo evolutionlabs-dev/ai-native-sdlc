@@ -49,7 +49,14 @@ existing file to fill a value. Each value is printed with its source.
 
 Hook: --hook writes a pre-push hook (POSIX sh, mode 0755). The hook needs
 no kit and no pip. Cheapest check first:
-  1. Stop classes. Each commit the push sends (remote..local, or every commit
+  1. The default branch. A push that deletes it, or is not a fast-forward
+     of it (a history rewrite), is blocked as "needs you" unless
+     SDLC_APPROVED names someone other than the author of the commit pushed
+     (any name, for a deletion). No commit carries a deletion or a rewrite,
+     so no trailer approves it. When the remote's branch is a commit the
+     clone does not have, it is cannot-measure ("fetch first"). Other
+     branches stay free.
+  2. Stop classes. Each commit the push sends (remote..local, or every commit
      on no remote ref for a new branch) that carries a Stop-Class: trailer,
      touches a glob in .sdlc/stop-paths, or changes .sdlc/stop-paths or
      .sdlc/digest.py ("gate change", always) needs a person: an Approved-by:
@@ -62,7 +69,7 @@ no kit and no pip. Cheapest check first:
      (refs/remotes/<remote>/HEAD, else the DEFAULT_BRANCH recorded in the
      hook at install time, else main or master), so a branch cannot empty
      the list that judges it.
-  2. The test command, on the tip only, on a quiet tree. It blocks when the
+  3. The test command, on the tip only, on a quiet tree. It blocks when the
      tests fail (breach) and when the command cannot run, the tree is not
      quiet, or the commit pushed is not the one checked out (cannot-measure).
 This stops mistakes, not a determined agent (an agent can write another
@@ -612,9 +619,17 @@ HOOK = r"""#!/bin/sh
 # above is here, install.sh --hook replaces this file with the kit's newest
 # hook, keeping TEST_CMD. Delete that line to make the file yours.
 #
-# It needs no kit and no pip. Two checks, cheapest first:
+# It needs no kit and no pip. Three checks, cheapest first:
 #
-# 1. Stop classes. A commit this push sends (remote..local, or, for a new
+# 1. The default branch. A push that deletes it, or that is not a
+#    fast-forward of it (a history rewrite, e.g. git push --force), needs a
+#    person: SDLC_APPROVED=<name> set for this one push, naming someone who
+#    is not the author of the commit pushed (for a deletion, any name). No
+#    commit carries a deletion or a rewrite, so no trailer can approve it.
+#    When the remote's branch is a commit this clone does not have, the
+#    hook cannot tell, and blocks as cannot-measure: fetch first. Other
+#    branches stay free: a lane may rebase its own branch.
+# 2. Stop classes. A commit this push sends (remote..local, or, for a new
 #    branch, every commit on no remote ref) is in a stop class when it
 #    carries a Stop-Class: trailer, touches a path matching a glob in
 #    .sdlc/stop-paths, or changes .sdlc/stop-paths or .sdlc/digest.py (a
@@ -628,7 +643,7 @@ HOOK = r"""#!/bin/sh
 #    This stops mistakes, not a determined agent: an agent can write
 #    another name, or push with --no-verify. Back it with CODEOWNERS and
 #    branch protection on the server.
-# 2. The core push gate: your test command passes on a quiet tree. It tests
+# 3. The core push gate: your test command passes on a quiet tree. It tests
 #    the tip only (the checked-out commit), not each commit pushed, and it
 #    cannot see a test that was weakened. It blocks on breach (the tests
 #    fail) and on cannot-measure (the command cannot run, the tree is not
@@ -723,6 +738,55 @@ if [ -n "$default" ] &&
   fi
 fi
 
+approver=$(trim "${SDLC_APPROVED:-}")
+
+# The default branch: a deletion or a history rewrite of it needs a person.
+# No commit carries either, so only SDLC_APPROVED can approve it, and only
+# under a name that is not the author of the commit pushed. When nothing
+# names the default branch, main and master are both guarded.
+guard=${default:-main master}
+rewrites=""
+rewrites_ok=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "$remote_ref" ] || continue
+  b=""
+  for g in $guard; do
+    if [ "$remote_ref" = "refs/heads/$g" ]; then b=$g; fi
+  done
+  [ -n "$b" ] || continue
+  tip=""
+  if zero "$local_sha"; then
+    what="deletes $b"
+  elif [ -z "$remote_sha" ] || zero "$remote_sha"; then
+    continue  # new on the remote: there is no history to rewrite
+  elif ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    say "cannot-measure: fetch first: cannot tell whether this push rewrites $b. The remote's $b is at $(printf '%.7s' "$remote_sha"), a commit this clone does not have. Run: git fetch $remote, then push again. Push blocked."
+    exit 1
+  else
+    git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null
+    rc=$?
+    [ "$rc" -ne 0 ] || continue  # a fast-forward
+    if [ "$rc" -ne 1 ]; then
+      say "cannot-measure: git could not compare the remote's $b with what you push (exit $rc), so cannot tell whether this push rewrites $b. Push blocked."
+      exit 1
+    fi
+    what="history rewrite of $b"
+    tip=$local_sha
+  fi
+  if [ -n "$approver" ] && { [ -z "$tip" ] || ! is_author "$tip" "$approver"; }; then
+    rewrites_ok="${rewrites_ok:+$rewrites_ok, }$what"
+    continue
+  fi
+  if [ -n "$tip" ]; then
+    what="$what: $(git log -1 --format='%h %s' "$tip") does not contain the remote's $b at $(printf '%.7s' "$remote_sha")"
+    [ -z "$approver" ] || what="$what; SDLC_APPROVED=$approver is the author of $(printf '%.7s' "$tip"), which does not count"
+  fi
+  rewrites="$rewrites$what
+"
+done <<EOF
+$refs
+EOF
+
 # first_glob PATH: the first glob that matches PATH, or nothing.
 first_glob() {
   printf '%s\n' "$globs" | while IFS= read -r g; do
@@ -757,7 +821,6 @@ path_reasons() {
   }
 }
 
-approver=$(trim "${SDLC_APPROVED:-}")
 needs=""
 by_trailer=0
 by_env=0
@@ -813,6 +876,15 @@ done <<EOF
 $refs
 EOF
 
+if [ -n "$rewrites" ]; then
+  say "needs you: this push deletes or rewrites the history of the default branch. Push blocked."
+  printf '%s' "$rewrites" | while IFS= read -r line; do say "  $line"; done
+  say "For the person who owns this repository: if you mean it, approve this one push"
+  say "under your own name, which must not be the author of the commit pushed:"
+  say "  SDLC_APPROVED='<your name>' git push <the same arguments>"
+  say "A trailer cannot approve this: a deletion or a rewrite is not a commit, so no commit carries it."
+  say "If you did not mean it: git fetch, rebase or merge onto the remote's branch, and push without --force."
+fi
 if [ -n "$needs" ]; then
   say "needs you: these commits are in a stop class and carry no valid approval. Push blocked."
   printf '%s' "$needs" | while IFS= read -r line; do say "  $line"; done
@@ -823,8 +895,13 @@ if [ -n "$needs" ]; then
   say "       git commit --amend --trailer 'Approved-by: <your name>'"
   say "  2. or this one push: SDLC_APPROVED='<your name>' git push"
   say "(an agent must never approve its own stop-class commit; the digest flags one that does)"
+fi
+if [ -n "$rewrites" ] || [ -n "$needs" ]; then
   say "This stops mistakes, not a determined agent: back it with CODEOWNERS and branch protection ($GUIDE)."
   exit 1
+fi
+if [ -n "$rewrites_ok" ]; then
+  say "default branch: $rewrites_ok, approved for this push by SDLC_APPROVED=$approver."
 fi
 if [ "$by_trailer" -gt 0 ]; then
   say "stop classes: $by_trailer commit(s) approved by an Approved-by: trailer."
@@ -858,6 +935,7 @@ case "$first" in
     if ! command -v "$first" >/dev/null 2>&1; then
       if [ "$first" = python ] && command -v python3 >/dev/null 2>&1; then
         TEST_CMD="python3${TEST_CMD#python}"
+        say 'used python3: no `python` on PATH'
       else
         say "cannot-measure: the test command '$first' was not found, so nothing was tested. Install it, or edit TEST_CMD in this hook. Push blocked."
         exit 1
@@ -998,7 +1076,9 @@ def write_hook(target: Path, test_command: str | None, why_none: str = "",
     os.chmod(path, 0o755)
     verb = "upgraded" if old is not None else "wrote"
     branch = "the remote's HEAD" + (f", else {default_branch}" if default_branch else "")
-    return 0, (f"hook: {verb} {shown} (mode 0755). Each push now checks stop classes first (a "
+    return 0, (f"hook: {verb} {shown} (mode 0755). Each push now checks the default branch first (a "
+               "deletion or history rewrite of it needs SDLC_APPROVED naming someone other than the "
+               "author of the commit pushed), then stop classes (a "
                f"Stop-Class: trailer, a path in {STOP_PATHS_REL}, or a change to {STOP_PATHS_REL} or "
                f"{DIGEST_REL}, needs an Approved-by: trailer or SDLC_APPROVED naming someone other than "
                f"the commit's author; the stop paths are the working copy's plus those on the remote's "

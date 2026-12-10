@@ -22,7 +22,8 @@ on your own repository in the first hour:
    sends, money, secrets, deletions or history rewrites, public surfaces: a
    commit marked with a `Stop-Class:` trailer, or touching a path you list
    in `.sdlc/stop-paths`, does not leave the machine until it carries
-   `Approved-by:` from a human.
+   `Approved-by:` from a human. A force push that rewrites the default
+   branch, or deletes it, is blocked by what it does, with no label needed.
 3. **The digest is your daily view, queue included.** `python3
    .sdlc/digest.py` lists what needs you first, then what you approved,
    then every branch still waiting to land (flagged ones first), then a
@@ -68,14 +69,16 @@ Four commands, from a clone of this repository:
 ```bash
 git clone https://github.com/evolutionlabs-dev/ai-native-sdlc.git && cd ai-native-sdlc
 ./install.sh ~/src/your-repo              # the core, the digest, stop-paths
-./install.sh ~/src/your-repo --hook       # no red push, no unapproved stop class
+./install.sh ~/src/your-repo --hook       # no red tip, no unapproved stop class
 ./install.sh --list-modules               # what you can add, and when
 ```
 
 Your first push after installing needs you: it adds `.sdlc/stop-paths`
-and `.sdlc/digest.py`, which are gate files. Approve it as a person, as
-the hook explains. Add a module later, when its "you need it when" is
-true:
+and `.sdlc/digest.py`, which are gate files. Approve it as a person:
+`git commit --amend --trailer 'Approved-by: <your name>'`, under a name
+that is not the commit's author (working alone, commit the install as
+`git -c user.name=installer commit ...`). Add a module later, when its
+"you need it when" is true:
 `./install.sh ~/src/your-repo --with fleet`.
 
 From the release zip, the first line is

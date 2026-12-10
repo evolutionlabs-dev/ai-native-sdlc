@@ -221,7 +221,7 @@ def python_on_path() -> tuple[str, str]:
     """('python' or 'python3', a note). python3 when PATH has python3 and no python
     (a Mac with only the system Python, for one)."""
     if shutil.which("python") is None and shutil.which("python3"):
-        return "python3", " (python3: no python on PATH)"
+        return "python3", " (used python3: no `python` on PATH)"
     return "python", ""
 
 
