@@ -1,388 +1,237 @@
 ---
-description: The manager's nine questions, asked before you request a push — verify, memory surface, house protocols, retirement, coverage, architecture anchor, direction, walk it as a user, security. Run after your test suite and before the push ask.
+description: The nine questions the coordinator answers in writing before ANY push under push-on-green. Verify, memory surface, house protocols, retirement, coverage, architecture anchor, direction, walk it as a user, security. Then push, or ask the human only for a stop class.
 ---
 
-You are the active session with committed work on a working branch, about to
-ask for the push. This is the **manager's pre-push review**, invoked as
-`/manager-pre-push-review`. It is nine questions a human manager kept having to
-ask by hand; the point of writing them down is that a cold-booted session asks
-them **without being prompted**. Answer all nine in order, in writing, before
-you ask.
+# /manager-pre-push-review
 
-If your team runs a policy where AI agents commit freely but a human controls
-when a branch actually ships, this review is how you earn that ask.
+Nine questions a human manager kept asking by hand, written down so the
+coordinator asks them unprompted. Run it before ANY push: after the gates are
+green, before `/ship-and-verify`. Under push-on-green this review is what
+earns the push; the human is asked only when a stop class applies.
 
-**Where it sits.** AFTER your pinned/affected-test run (*do the tests that
-cover my diff still pass?*) and BEFORE the push. It replaces nothing:
-pre-commit hygiene asks *is the repo structurally sound?* (link checks, stale
-headers, index/coverage checks); this asks *is the WORK right?*; a session-close
-ritual asks *is the session closed?* and is the heavier superset run once at
-the end. Run this once per push.
+`.claude/commands/` is where Claude Code looks for commands. Any other agent
+tool can use this file the same way: paste it as the prompt.
 
-**Four of the nine cannot be mechanized, and must never print green.** Q1, Q7
-and the deciding half of Q8 are pure judgment; Q9's deciding half is judgment
-sitting on top of a mechanical half that only names the surfaces a change
-touches. A check that reports a pass over a question it did not actually ask
-is a specific bug class worth naming: a "gate" that structurally cannot fail,
-because it asserts something true by construction rather than measuring
-anything. So these questions take a written answer from you, in prose, or
-they are not answered. Silence is not a pass — and neither is a checkbox,
-which is the same gate wearing evidence's clothes.
+**Where it sits.** Pre-commit hygiene asks whether the repo is structurally
+sound. The gates ask whether the tests that pin the diff pass. This asks
+whether the WORK is right. `/end-of-day` asks whether the session is closed.
 
-**This is a conductor, not a toolkit.** Every mechanical step below should
-consume a tool that already exists in your project. If you find yourself
-writing a brand-new checker just for this review, you have probably failed
-Q3 on this very file. Where a combined review script exists, run it once;
-where it doesn't, run the named tools directly — the step is the same either
-way.
+**Judgment never prints green** (contract). Q1, Q7, Q8 and Q9 take a written
+answer in prose. A check that reports a pass over a question it did not ask is
+a gate that cannot fail: it asserts something true by construction. Silence is
+not a pass, and neither is a ticked box.
+
+**A conductor, not a toolkit.** Each mechanical step calls a tool your project
+already has. If you are writing a new checker just for this review, you have
+probably failed Q3 on this file.
 
 ```bash
-{{MANAGER_REVIEW_CMD}}          # mechanical subset; Q1, Q7, Q8 and Q9 stay written by hand
+{{MANAGER_REVIEW_CMD}}   # mechanical subset: nine rows, judgment rows print UNMEASURED
 ```
-
-It should print **nine rows** and mark the judgment-only rows `UNMEASURED`
-rather than clear, by construction. Nine rows are not the review: several
-questions report real mechanical detail under a deciding clause no machine
-asked.
 
 ---
 
-## Q1 — Verify, don't assume  *(WRITTEN ANSWER — never prints green)*
+## Q1: Verify, don't assume (invariant; WRITTEN)
 
-> "Don't assume anything and verify everything. False alarms are a real cost.
-> Silence does not mean things are working."
+AI can state a thing confidently that it never checked. So list every claim
+you are about to report as fact, and beside each name the command whose output
+you read. A claim with no command is an assumption: measure it now, or label
+it unverified.
 
-List every claim you are about to report as fact. Beside each, name **the
-command whose output you read**. A claim with no command beside it is an
-assumption — measure it now or label it unverified in the report. Two clauses
-do the work:
+- **Silence is not health.** An alarm that did not fire is unmeasured, not
+  green. Unknown is never zero: say "I could not look".
+- **Your own earlier claims are not evidence.** Saying it twice does not make
+  it checked. After a compaction, your summary is carried, not checked.
 
-- **Silence is not health.** An alarm that did not fire is an unmeasured
-  condition, not a green one. "Unknown" is never "zero" — say "I could not
-  look."
-- **Your own earlier claims are not evidence.** A confident statement you
-  made earlier in the same session, never independently checked, is not a
-  fact just because you said it twice.
+**Good answer:** "Three claims. (a) Throughput 2.3 req/s, read from the
+metrics endpoint. (b) The consumer is registered on the right topic, config
+pasted. (c) Last night's job ran: **unverified**, I never opened its log."
 
-**Good answer:** "Three claims. (a) throughput is 2.3 req/s — read from the
-metrics endpoint, numbers below. (b) the retry queue's consumer is registered
-under the right topic — config pasted. (c) the nightly job ran last night —
-**unverified**, I never opened the run log."
+## Q2: Memory surface (contract)
 
-## Q2 — Memory surface
-
-> "Have you used the project's shared memory (issues, docs, prior branches)
-> to be sure you are not duplicating work, and that everything is properly
-> connected and recorded?"
-
-Three parts, and most sessions only do the first.
+Am I duplicating work, is everything connected, is it recorded?
 
 ```bash
-{{SEARCH_TOOL}} "<2-3 distinctive words>"     # lexical search over your issue/doc index
-git log --all -S'<exact literal>' -- <one file>   # was this already fixed and lost? (scope to a FILE)
-{{METRICS_MODULE}} set                        # which cross-cutting concern groupings does the work touch?
+{{SEARCH_TOOL}} "<2-3 distinctive words>"         # lexical search over issues and docs
+git log --all -S'<exact literal>' -- <one file>    # fixed before and lost? (scope to a FILE)
 ```
 
-- **Not duplicating** — a lexical search over your own issue index plus a
-  scoped `git log -S`. A zero from a semantic issue-search endpoint means
-  nothing on its own — phrase those as sentences; a lexical local index wants
-  the opposite shape, the 2-3 distinctive words.
-- **Intersected properly** — if the work touches a named group of related
-  files/subsystems that are supposed to move together, every member was read
-  before any member was edited. Editing half of a coupled set and shipping is
-  a recurring failure shape worth naming explicitly.
-- **Recorded correctly** — the work is on its anchoring issue via a comment,
-  never by overwriting the issue body.
+- **Not duplicating.** A zero from a semantic search proves nothing on its
+  own; back it with the lexical search and a scoped `git log -S`.
+- **Intersected.** If the work touches a set of files meant to move together,
+  every member was read before any was edited.
+- **Recorded.** The work is on its anchoring issue as a comment, never a body
+  overwrite.
 
-## Q3 — House protocols
+## Q3: House protocols (contract)
 
-> "Have you checked existing conventions to make sure you're not
-> reinventing — or un-inventing — something that was built for a reason?"
+Am I re-inventing, or un-inventing, something built for a reason?
 
 ```bash
 {{CAPABILITY_AUDIT_CMD}} --for <each file you touched>
-git log --all -S'<literal you REMOVED>' -- <that file>    # the un-inventing half
+git log --all -S'<literal you REMOVED>' -- <that file>
 ```
 
-Both directions, and the second is the subtler one:
+- **Re-inventing:** a local twin of a registered capability. Extend the
+  canonical tool instead.
+- **Un-inventing:** you deleted a guard or carve-out whose reason nobody wrote
+  next to it. Read the commit that added it before you remove it.
 
-- **Re-inventing** — a local substitute for a capability that already exists
-  and is registered somewhere canonical. Read your capability/tool registry
-  for the problem class before you build. When the canonical tool doesn't
-  fit, EXTEND it rather than forking a copy.
-- **Un-inventing** — you deleted a guard, a carve-out, or a clause that
-  exists for a reason nobody wrote next to it. `git log -S` (scoped to the
-  one file) finds the commit that *removed* a string as readily as the one
-  that introduced it; read that commit's message before you re-remove
-  something.
+## Q4: Retirement (contract)
 
-## Q4 — Retirement
-
-> "Are you perpetuating anything that should have been retired?"
-
-Every project accumulates deprecated code paths, retired features, and
-"frozen exhibit" data that must never be extended again. Check both ways this
-can go wrong:
+Am I perpetuating anything that should be retired?
 
 ```bash
 {{METRICS_MODULE}} cover <each file you touched>
 ```
 
-- **Operational** — code that still actively runs something your team has
-  decided to retire. Confirm the feature flag or kill-switch for that
-  retired path is actually off, and that any frozen historical record it
-  left behind is untouched (never extended, never deleted).
-- **Cartographic** — your project's own index or documentation still files a
-  currently *live* piece of machinery under a *retired* section (or vice
-  versa: files something genuinely dead as if it were still active). This
-  kind of drift survives silently, because nothing runs and nothing fails —
-  a cold-booted session just gets routed into a stale mental model and
-  either avoids working code or extends dead code.
+- **Operational:** code that still runs a retired feature. Confirm its switch
+  is off and its frozen record untouched: never extended, never deleted.
+- **Cartographic:** the project's own index files live machinery under
+  "retired", or dead machinery as live. Nothing fails when this drifts; a
+  fresh session just gets routed into a stale model.
 
-## Q5 — Coverage
+## Q5: Coverage (contract)
 
-> "Is everything you're doing indexed somewhere findable? Did you notice any
-> gaps in how the project maps itself?"
+Is everything I did findable, and what gaps did I see in the map?
 
 ```bash
-{{METRICS_MODULE}} cover <each new/changed file>
+{{METRICS_MODULE}} cover <each new or changed file>
 {{CHART_SCAN_CMD}} >/dev/null && {{CHART_QUERY_CMD}} coverage --check
-git checkout -- <path to any generated/derived index file>     # ALWAYS — a derived index is never committed
+git checkout -- <any generated index file>   # derived, never committed (binding)
 ```
 
-The sweep above is mechanical. **The second half is not a yes/no — it asks
-you to report gaps in the map itself, and no tool can do that for you.** You
-are the only session that will ever hold both this task and what the map
-failed to give you for it. Name what was missing, including anything missing
-for *other* people's work that you happened to walk past. A stale or thin
-index entry outside your area gets **surfaced, not silently patched**.
+The sweep is mechanical. The second half is not: report gaps in the map
+itself, including ones you walked past in other people's areas. You are the
+only session that will hold both this task and what the map failed to give
+you. Surface a stale entry outside your area; do not silently patch it.
 
-## Q6 — Architecture anchor
+## Q6: Architecture anchor (contract)
 
-> "Have you anchored your work in the fundamental architecture of the
-> system — its core shared data or knowledge layer, not just the module you
-> touched?"
-
-Most non-trivial systems have one or two central shared substrates
-everything else is built on — a shared data model, a central knowledge
-store, a canonical event schema. Before shipping into or around one of
-those, ask two separate questions:
+Is the work anchored in the system's shared substrate (its core data model,
+knowledge store or event schema), not just the module I touched?
 
 ```bash
-# the gauge — is the substrate carrying anything at all, and how healthy is the join?
-{{ARCHITECTURE_GAUGE_CMD}}
-
-# the read — what does the system already know about the thing you just built on?
-{{ARCHITECTURE_READ_CMD}} '<your subject>'
+{{ARCHITECTURE_GAUGE_CMD}}                      # is the substrate carrying anything, and how well?
+{{ARCHITECTURE_READ_CMD}} '<your subject>'      # what does it already hold on this subject?
 ```
 
-- **The gauge** tells you whether the pipe is flowing — coverage, join
-  health, truncation. Read the actual state field, never a bare row count:
-  three answers should be possible — "matched", "no result", and "could not
-  measure" — and the third must never collapse into the second. A read that
-  could not look must say so, not report an empty list.
-- **The read** asks the record what it already holds on the subject you are
-  about to build a new path for. Checking the gauge without ever querying
-  the substrate for your own subject is checking that the pipe exists
-  without ever drinking from it — teams that only ever measure the gauge and
-  never query the content it holds are leaving their own institutional
-  knowledge unused on every single task.
+- **The gauge** says whether the pipe flows. Read its state field, never a
+  bare row count. Three answers: matched, no result, could not measure. The
+  third never collapses into the second.
+- **The read** asks what the record already knows about your subject. A gauge
+  checked without a read is a pipe checked without a drink.
+- Then: does the code you touched query the substrate where it plausibly
+  should? A module that never reads the shared store redoes its work.
 
-Then ask the module-level version: **does the code you touched even import
-or query the shared substrate at all**, where it plausibly should? A
-reasoning module that never reads the shared knowledge store is redoing work
-the store already has an answer for.
+## Q7: Does the direction make sense? (contract; WRITTEN)
 
-**Good answer:** "The gauge, run today: coverage 91%, join-health nominal,
-zero truncation. The read: querying the knowledge store for 'rate limit
-policy' came back matched, 4 of 6,000 records, newest from last week — so the
-record already held prior work on this subject and I read those before
-writing my own rate limiter. The module I touched does query the shared
-store."
+For every number you are about to report, ask whether it should move that way
+at all. Growth surfaces grow. An accumulating record does not shrink. When a
+number moves against the design, suspect the instrument first, and check
+whether the instrument itself changed. A machine can flag a sign change; only
+a reader can ask whether it should point the other way. One sentence per
+headline number.
 
-## Q7 — Does the direction make sense?  *(WRITTEN ANSWER — never prints green)*
+A gauge once reported an accumulating count as "decreasing" because it read a
+routine cleanup sweep as a decline: a real move on the wrong axis.
 
-> "If a number is moving, ask whether it should be moving that way at all."
+## Q8: Walk it as a user (contract; WRITTEN)
 
-The highest-value question in the set and the hardest to mechanize. For
-every number you are about to report, ask whether its **direction** is
-consistent with what the system is supposed to be doing. Growth surfaces
-should grow. A record that only accumulates should not shrink. When a number
-moves against the design, **the instrument is the first suspect**, not the
-system.
-
-A machine can flag a sign change. Only a reader can ask *should this be
-going the other way?* — which is why this step takes a sentence per headline
-number, written by you. (A real example of the failure mode this catches: a
-gauge reported an accumulating count "decreasing" because it compared two
-endpoints and read a routine retirement/cleanup sweep as a decline — a real
-move, measured on the wrong axis, pointed the wrong way.)
-
-## Q8 — Walk it as a user  *(WRITTEN ANSWER — never prints green)*
-
-> "Add one more item to the pre-push list: walk it as a user, not just
-> through code review."
-
-Everything above reviews the **change**. This one reviews the **reader**.
-Open what you built, as the person who will open it, and look at it.
+Everything above reviews the change. This reviews the reader. Open what you
+built as the person who will open it.
 
 ```bash
-{{APP_PROBE_CMD}}          # your project's own way of exercising the real UI/API surface, at realistic sizes
-{{ACCEPTANCE_WALK_CMD}}    # if your project has a standing multi-persona walker
+{{APP_PROBE_CMD}}          # exercise the real UI or API at realistic sizes
+{{ACCEPTANCE_WALK_CMD}}    # a standing multi-persona walker, if you have one
 ```
 
-For a CLI tool or a report there is no UI probe to run: **run it and read its
-output as prose.** An exit code says the code ran; it says nothing about
-whether the report reads. If your tool has both a machine format and a human
-render, read both — they have different readers.
+For a CLI or report, run it and read the output as prose. An exit code says
+it ran, not that it reads. Then, per surface:
 
-Then ask what a code review does not ask, per surface:
-
-- **Can a person tell what this is for?** Cryptic is a defect even when
-  correct.
-- **Is the headline number the one they need?** A prominent number nobody
-  has a use for costs more attention than it returns.
-- **Does it parse without color?** Every meaning carried by color must also
-  arrive as text, shape or position — a real proportion of any real user
-  base is colorblind, and a real proportion has trouble parsing dense,
-  justified, all-caps text. Left-align, generous line-height, no long
+- Can a person tell what this is for? Cryptic is a defect even when correct.
+- Is the headline number the one they need?
+- Does it parse without color? Every meaning carried by color also arrives
+  as text, shape or position. Left-align, generous line height, no long
   all-caps runs.
-- **Would you hand this to a non-technical person with zero patience for
-  tricks?** No dark patterns, limits stated plainly, errors explained in
-  words a human wrote.
+- Would you hand it to a non-technical person with no patience for tricks?
 
-A mechanical review pass can do the easy half only: from the diff it can
-**name the surfaces that have a reader** — pages, endpoints, generated
-reports, anything whose printed output changed. It cannot detect whether you
-actually walked them, and it never will: no artifact records a person having
-looked, and a checkbox someone ticks here is the same "gate that cannot fail"
-problem from the top of this file. The mechanical half names surfaces; you
-owe the sentence.
+The mechanical half can name the surfaces the diff touches. It cannot know
+whether you looked. Three surfaces once shipped on green unit tests without
+anyone opening them; the first human who did found one too dense, with a
+metric nobody could explain.
 
-A real example of the failure mode this catches: three user-facing surfaces
-shipped in one session, each verified only by running its unit tests — every
-one green — and not one was actually opened and read by anyone as the
-audience would read it. A human later opened one of those surfaces and found
-it immediately: too dense, a metric nobody could explain the purpose of, a
-number with no unit anyone recognized. Every one of those tests had passed.
-Tests never ask whether a person can read the thing.
+**Good answer:** "Two surfaces. (a) Settings panel, walked at phone and
+desktop widths; status carries an icon and the word 'active'. (b) Freshness
+report, read as rendered; the headline is 'oldest record: 9 days', the number
+an operator acts on. No walk owed on (c): a shape-only API change whose only
+consumer is (a)."
 
-**Good answer:** "Two surfaces. (a) The new settings panel — walked at phone
-and desktop widths; the status line carries both an icon and the word
-'active' so it survives grayscale. (b) The freshness report — ran it and
-read the render; the headline is 'oldest record: 9 days', which is the
-number an operator would actually act on. No walk owed on the third change:
-it's a shape-only API change and its only consumer is the panel in (a)."
+## Q9: Security, basic and advanced (contract; WRITTEN)
 
-## Q9 — Security, basic and advanced  *(WRITTEN ANSWER — never prints green)*
+**Basic, for the diff in front of you:**
 
-> "Add a ninth item around security, both basic and advanced — especially as
-> more of this moves toward externally-reachable surfaces."
+- **Secrets:** none in a file, log, error, fixture or committed artifact. Run
+  your secret scanner where you can.
+- **Untrusted input:** escaped on render, parameterized in queries, never
+  concatenated into a shell, never fetched because it named itself.
+- **Authorization:** does the new surface check who is asking, and does an
+  error reveal what a refusal should not?
+- **Egress:** does it fetch something an attacker controls, and what if that
+  thing is hostile or enormous?
 
-Two halves, and the second is the one that will actually get you.
+**Advanced, for systems where agents read each other's writing:**
 
-**Basic — the table stakes.** Answer each for the diff in front of you.
+- **Prompt injection through stored state.** Trace every path from untrusted
+  text into a prompt. Agent to agent is the dangerous case: no human reads
+  either end. Ask where the text you store gets READ.
+- **The confused deputy.** If outside input can start internal automated
+  work, the outsider borrows the agent's credentials.
+- **Provenance as a field.** If a consumer's safety depends on where data came
+  from, the data carries its origin explicitly.
+- **At the edge:** name every credential or binding the change adds or uses,
+  and what an attacker driving its inputs could reach.
 
-- **Secrets.** No key, token or connection string in a file, a log, an error
-  message, a test fixture or a committed artifact. Bindings/env vars only.
-  Run your platform's secret-scanning tool where you can reach it.
-- **Untrusted input.** Anything from outside — a visitor, a feed, a webhook,
-  a comment, another service's API — is data. Escaped on render,
-  parameterized in queries, never concatenated into a shell command, never
-  fetched because it named itself.
-- **Authorization.** Does the new surface check who is asking? Does an
-  unauthenticated caller get more than they should? Does an error message
-  reveal something a refusal should not?
-- **Egress.** Does this change fetch something an attacker controls, and
-  what happens if that thing is hostile or enormous?
+The mechanical half names the sinks (prompt builds, render paths, credentials,
+outbound fetches). It cannot say they are safe. A public text box was once
+being wired straight into a prompt inside an autonomous pipeline with no
+"this is data, not instructions" guard. It was safe that day only because no
+outsider could reach the field yet.
 
-**Advanced — the risks specific to a system where automated agents read each
-other's writing.**
-
-- **Prompt injection through STORED state, which is the one that matters
-  most.** Trace every path from untrusted text into a prompt. Agent-to-agent
-  is the dangerous case, because no human reviews either end: one automated
-  step writes a field, another automated step reads it into a model message,
-  and text a stranger typed becomes an instruction the system follows.
-  **Ask where the text you are storing gets READ, not just where you are
-  writing it.**
-- **The confused deputy.** Automated agents hold credentials a visitor does
-  not. If a visitor can cause an agent to act, the visitor has effectively
-  borrowed that agent's authority. Anything that lets outside input
-  *initiate* internal automated work should be treated as this, until
-  proven otherwise.
-- **Provenance as a FIELD, not an assumption.** "All of this data comes from
-  a trusted internal source today" is exactly the kind of invariant that
-  quietly stops being true, and nothing fails loudly when it does. If a
-  consumer's safety depends on where data came from, the data must carry
-  where it came from, as an explicit field.
-- **At the edge, ask what a binding/credential can do that the caller
-  cannot.** A publicly reachable service running with your credentials is a
-  fundamentally different object than the same credential inside a private
-  CI runner. Name every credential or binding the change adds or uses, and
-  say what an attacker who could drive that surface's inputs could reach.
-  If your platform has a stated policy (e.g. "edge functions are read-only"),
-  a change that writes must either respect that policy or amend it
-  deliberately and in writing — never by silent drift.
-
-A real example of the failure mode this catches: a new public-facing text
-box was being wired up to feed a value straight into a model's prompt inside
-an autonomous downstream pipeline, with no "this is data, not instructions"
-guard anywhere in that pipeline's system prompt. It was not exploitable on
-the day it was found, because every value reaching that field came from an
-internal source — but it would have become exploitable the instant a
-stranger's typed input reached the same field. It was caught only because
-someone treated "review this for safety" as an instruction to actually trace
-the data flow, not a box to check.
-
-**The mechanical half** can name the sinks: prompt constructions, render
-paths, credentials/bindings and outbound fetches the diff touches. **It
-cannot tell you whether they are safe**, because that requires knowing
-where the data came from and who can influence it — so this row never
-prints clear, and a checkbox here would be the same failure as Q8's.
-
-**Good answer:** "Three sinks. (a) The new comment field stores visitor text
-verbatim but is flagged untrusted at write time, HTML-escaped on render,
-never fetched as a URL, and I traced its one consumer to confirm it's read as
-a display string, not a directive. (b) No new secret; the edge function adds
-no new binding. (c) One outbound fetch, to a fixed allowlisted host, never to
-anything derived from user input. The thing I could not fully rule out: if a
-later change joins this field into an automated summary prompt, that
-combination becomes live risk — I've said so in my report and filed it as a
-follow-up."
+**Good answer:** "Three sinks. (a) The comment field stores visitor text,
+flagged untrusted at write, escaped on render, read by its one consumer as a
+display string. (b) No new secret or binding. (c) One outbound fetch, to a
+fixed allowlisted host. Open risk: if this field ever feeds a summary prompt,
+it becomes live. Filed as a follow-up."
 
 ---
 
-## Report
+## Then: push, or ask (contract)
 
-Answer all nine in order, in plain prose, before you ask for the push. For
-each: what you ran, what it said, what you concluded. Q1, Q7, Q8 and Q9 get
-sentences, not checkmarks. Name anything you found and did **not** fix, and
-say whose it is.
+Write the nine answers in order: what you ran, what it said, what you
+concluded. Name anything you found and did not fix, and whose it is.
 
-Then ask for the push, and say plainly that the work is COMMITTED — not
-MERGED, not SHIPPED.
+- **No stop class applies, and the gates are green on a quiet tree** → push
+  through `/ship-and-verify`. No human ask.
+- **A stop class applies** (customer-facing sends; money; secrets created,
+  rotated or exposed; deletions or history rewrites; public surfaces) → ask
+  the human once, naming the class, your recommendation, and the review above
+  as evidence. A yes covers this push only.
+- **The diff changes a gate workflow or gate script** → a human reviews it. A
+  branch never rewrites the gate that judges it.
+- **A standing "hold"** → no push of any kind until it is lifted.
+- **Any answer is red or cannot-measure** → no push. Fix it or report it.
 
-## Growth path — how a new question gets in
+State plainly that the work is COMMITTED, not MERGED, not SHIPPED.
 
-A manager asking a question this protocol doesn't cover is the signal that
-it's incomplete. Close that loop the same session, in one commit:
+## Growth path: how a new question gets in (contract)
 
-1. **Add the step here** with the actual words used, the real gap that
-   produced it, and what a good answer looks like. Provenance is the point —
-   a rule that states the failure it prevents is worth ten that state the
-   rule bare.
-2. **Append, never renumber.** Existing questions get cited by number in
-   commits, issues and reports. A new question is the next number.
-3. **Mechanize it or declare it unmechanizable.** If a canonical tool can
-   answer it, wire that call into your combined review script, consuming an
-   existing tool rather than writing a new checker. If it is judgment, add
-   it to the written-answer set beside Q1 and Q7 and say so in the step,
-   because a judgment question that prints green defeats the whole point of
-   this file.
-4. **Record it** on the anchoring issue, and extend whatever long-form
-   record your project keeps of this review's own history.
+A manager asking something this list does not cover is the signal it is
+incomplete. Close the loop the same day, in one commit:
 
-That is how this list grows from ad hoc, to repeatable, to something you can
-actually defend to your own team — and the reason this file should keep
-growing without anyone having to ask the same question twice.
+1. **Add the question** with the gap that produced it and what a good answer
+   looks like. A rule that names the failure it prevents beats one that does
+   not.
+2. **Append; never renumber.** Questions are cited by number elsewhere.
+3. **Mechanize it, or declare it judgment** and add it to the written set.
+4. **Record it** on the anchoring issue.

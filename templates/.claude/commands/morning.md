@@ -1,175 +1,132 @@
 ---
-description: Daily operational check — sync, clip on to the relevant area, audit the defect/quality gates, patrol workflow health and open work queues, report.
+description: Daily operational check. Sync, grade what shipped against the merge log, audit the quality gates and DONE holds, patrol workflow, deploy and artifact health, archive finished lanes, work the queue, and name one target.
 ---
 
-You are the active session. This is the daily operational check ritual,
-invoked as `/morning`. Execute the following in order. Report in plain
-prose — no preamble, no questions, just the findings.
+# /morning
 
-## Step 0 — Sync
+The daily operational check, and the opening bookend to `/end-of-day`. Run it
+at the start of each working day, before new work. Execute the steps in order
+and report in plain prose: no preamble, no questions, just findings.
+
+`.claude/commands/` is where Claude Code looks for commands. Any other agent
+tool can use this file the same way: paste it as the prompt.
+
+## Step 0: Sync, and re-certify if you compacted (contract)
+
 ```bash
 git fetch origin {{DEFAULT_BRANCH}} && git merge origin/{{DEFAULT_BRANCH}}
 ```
-If the current branch isn't a `{{BRANCH_PREFIX}}/*` branch, create one now.
 
-## Step 1 — Clip on
-The patrol spans whatever quality-audit, status-reporting, and operations
-tooling your project maintains, plus any queue of open work items assigned to
-agents. Load those neighborhoods first. Don't pre-read your whole
-project-instructions file cold — read only the part relevant to today's patrol.
+Work on a `{{BRANCH_PREFIX}}/*` branch; create one if needed. If you hold a
+coordinator seat and your context compacted since you last worked, run
+`/succession` re-certification before any push or send. Your summary of
+yesterday is carried, not checked.
+
+## Step 1: What shipped, graded against the merge log (contract)
+
 ```bash
-{{METRICS_MODULE}} orient          # or however your project surfaces "what area does this cover"
+git log --first-parent --since="24 hours ago" --format='%h %ad %s' --date=short origin/{{DEFAULT_BRANCH}}
 ```
 
-## Step 2 — Audit
-Run your project's standing quality-audit commands, in parallel if possible:
+List each landed change with its state (MERGED, SHIPPED or DONE). If the fetch
+failed or the clone cannot reach the window, say **cannot-measure**, never
+"nothing shipped". A daily summary once reported nothing on a day with more
+than twenty merges, because its reader could not see the merge log.
+
+## Step 2: Orient (binding)
+
+Load only the part of the project brief that covers today's patrol: your
+quality-audit, status and operations tooling, and the open-work queue.
+
 ```bash
-{{METRICS_MODULE}} baseline-defects --since <N days ago>
-{{METRICS_MODULE}} weekly-census
+{{METRICS_MODULE}} orient
+```
+
+## Step 3: Audit the gates and DONE holds (contract)
+
+Run your project's standing audits, in parallel where you can. Same checks
+every day; the names are yours:
+
+```bash
+{{METRICS_MODULE}} baseline-defects --since [N days ago]
 {{METRICS_MODULE}} done-tracker
-{{METRICS_MODULE}} gate-leak-triage
-```
-(Substitute your project's actual defect-baseline, census, DONE-hold, and
-gate-leak tools — the point is running the same four checks every day, not
-these exact names.)
-
-## Step 3 — Regression check against a frozen baseline
-```bash
 {{METRICS_MODULE}} alerts --diff LATEST
-```
-Note any new alerts (regressions) and any cleared alerts (progress).
-`LATEST` should auto-pick the newest frozen baseline file — a hardcoded date
-here will eventually point the patrol at a stale baseline and report a wall of
-fake regressions.
-
-## Step 4 — Temporal axis check
-```bash
 {{METRICS_MODULE}} obs-window expired
 ```
-If any time-boxed observation window is expired, flag it — that's the first
-thing the day should address before other work.
 
-## Step 5 — Ops rails (workflow liveness)
-Read a committed watchdog snapshot — do NOT recompute it live if the live
-fetch needs outbound network access your environment doesn't have (production
-should be the one refreshing this artifact):
-```bash
-python3 - <<'EOF'
-import json
-d = json.load(open("{{WORKFLOW_LIVENESS_PATH}}"))
-print("counts:", d.get("counts"))
-for w in d.get("workflows", []):
-    if str(w.get("status", "")).upper() != "OK":
-        print(f"- {w['workflow']}: {w['status']} — {w.get('reason', '')}")
-EOF
-```
-For each flagged workflow, act during the patrol, not after it:
-- **Broken with a runner-death signature** (died mid-step, step stuck
-  in-progress, log download 404s, checkout/install kill) → re-run its failed
-  jobs ONCE via your CI provider's rerun API. A second failure is real —
-  diagnose it, don't re-run again.
-- **Stale because the workflow has never run** → a workflow isn't shipped
-  until its first run has actually happened: read the workflow file first
-  and confirm a run is safe (idempotent, build-only, no external sends), then
-  dispatch it once. If it isn't safe to run unattended, hand it to a human in
-  a copy-paste-ready dispatch format instead.
-- **Anything else** → pull the failure logs and root-cause before touching
-  anything. The alarm is often pointing at the wrong layer — check whether a
-  fix is already merged but has simply never run (merged is not shipped).
+- **DONE holds** use the derived window, `N = clamp(ceil(3 · φ / λ), floor,
+  cap)`, from the DONE section of `AGENTS.md`. Flag any class that crossed
+  its window and any that backslid. A class at the cap reads "extended watch".
+- **Alerts** diff against the newest frozen baseline (`LATEST`), never a
+  hard-coded date, which will one day point at a stale file and report a wall
+  of fake regressions.
+- **An expired observation window** is the first thing the day addresses.
 
-## Step 5b — Deploy health (does live serve what the default branch built?)
-Workflow liveness answers "did the producer run?"; this answers "did the
-build reach the customer?" Every merged-not-shipped item on a deployed surface
-clears through here, so read it before reporting anything as shipped:
-```bash
-python3 - <<'EOF'
-import json
-d = json.load(open("{{DEPLOY_HEALTH_PATH}}"))
-v = d["verdict"]
-print(f"state: {v['state']} — {v['reason']}")
-print("live:", d["live"]["releaseId"], "| observedAt:", d["live"]["observedAt"])
-print("expected:", d["expected"]["releaseId"], "| source:", d["expected"]["source"])
-print("consecutive deploy failures:", d["runs"]["consecutiveFailures"])
-EOF
-```
-"Behind" is not automatically a fault — compare `live.observedAt` against
-`generated_at` first. A drift verdict computed from a live reading hours older
-than the expected one is measuring the gap between two clocks, not a broken
-deploy. Say which of the two you are looking at.
+## Step 4: Ops rails: workflow liveness (contract)
 
-## Step 5c — Artifact freshness (does the content actually advance?)
-The instrument that catches a producer running happily and publishing
-nothing new. Ideally this step is **self-expanding**: it reads every contract
-in a config file, so a surface added there is patrolled from the next run
-without editing this command.
-```bash
-{{METRICS_MODULE}} artifact-freshness --dry-run
-```
-`--dry-run` because the patrol reads; production owns the state file. Name
-every stale row with its age against its contract, and treat "unknown" as "I
-could not look," never as fresh. A brand-new row is a contract that has just
-been added — it baselines on first sighting and is watched from the next run.
+Read the committed snapshot at `{{WORKFLOW_LIVENESS_PATH}}`; production
+refreshes it. List every workflow whose status is not OK, with its reason.
+Then act during the patrol:
 
-**When you build a new producer of content, add its freshness contract in the
-same commit.** A surface that ships with no contract is a surface that can go
-quiet unnoticed.
+- **Triage first.** An alarm that is always red is never read. Sort the
+  failures by cause before fixing any. In one triage of sixteen "broken"
+  workflows, twelve were out of disk and one was a real bug.
+- **Runner death** (died mid-step, stuck step, log download fails) → re-run the
+  failed jobs once. A second failure is real: diagnose it.
+- **A NEW workflow that has never run** → read it, confirm a run is safe
+  (idempotent, no outward sends), and dispatch it once. If it is not safe,
+  hand it to a human as a paste-ready dispatch.
+- **Never hand-dispatch an EXISTING job that writes the real record** to test
+  a fix. Its scheduled run is the production check.
+- **Anything else** → read the failure logs and find the root cause first.
+  The alarm often points at the wrong layer, and a fix may be merged but not
+  yet run.
 
-## Step 6 — Open work queue
-```bash
-{{METRICS_MODULE}} queue board
-```
-Name every open high-priority item, every item flagged "needs a human
-decision," and the open/claimed/cleared counts. Cross off any item the
-Step-5 actions just addressed (a well-built sensor clears its own entry when
-the underlying condition heals). If an open item is small, safe, and within
-this session's reach, drain it now; otherwise it stays named in the report.
+## Step 5: Deploy and artifact freshness (contract)
 
-## Step 7 — Standing acceptance-test walk
-Read whatever standing agent walks your user-facing (or machine-facing)
-surfaces on a schedule:
-```bash
-python3 - <<'EOF'
-import json
-d = json.load(open("{{UAT_LATEST_PATH}}"))
-print("generatedAt:", d["generatedAt"], "| criteria:", d["criteriaCount"],
-      "| requests:", d["requestsMade"], "| personas:", d["personas"])
-print("findings:", len(d["findings"]))
-for f in d["findings"]:
-    print("-", f)
-EOF
-```
-A `generatedAt` much older than the walker's expected cadence is itself a
-finding — the walker stopped; check its scheduled runs. Findings should be
-auto-filed to your open-work queue; don't double-file, just name them.
+- **Deploy health.** Read `{{DEPLOY_HEALTH_PATH}}`: is live serving what
+  `{{DEFAULT_BRANCH}}` built? Before calling it behind, compare when live was
+  observed against when the expectation was generated. A gap between two
+  clocks is not a broken deploy. Say which you are looking at.
+- **Artifact freshness.** `{{METRICS_MODULE}} artifact-freshness --dry-run`
+  (the patrol reads; production owns the state). Name every stale artifact
+  with its age against its contract. Unknown means "I could not look", never
+  fresh. A new producer ships with its freshness contract in the same commit.
 
-## Step 8 — Report
+## Step 6: Lanes and the work queue (contract)
 
-Plain prose, answer each of these. Be specific, name the surface/class/URI:
+- **Archive finished lanes** from yesterday. Re-brief or archive any lane
+  with no owner. With twenty or more live, coordination cost dominates.
+- **The queue:** `{{METRICS_MODULE}} queue board`. Name every high-priority
+  item, every item waiting on a human, and the open, claimed and cleared
+  counts. Drain any small, safe item now.
+- **The standing acceptance walk:** read `{{UAT_LATEST_PATH}}`. A walk much
+  older than its cadence is itself a finding. Name failing surfaces; do not
+  re-file what is already filed.
 
-1. **Content/defect fidelity.** Did your critical-defect gauge stay at its
-   floor overnight? If not, which area(s), which defect class(es).
-2. **Gate integrity.** Any regression or new-defect-class alert? Cause if
-   obvious.
-3. **DONE compliance.** Any class crossing its held-quiet threshold? Any
-   backsliding on a previously-DONE class?
-4. **Baseline alert delta.** How many new alerts since the frozen baseline?
-   How many cleared? Net direction.
-5. **Observation windows.** Any expired? Anything due within 7 days?
-6. **Ops rails.** Any workflow broken or stale? What did the patrol already
-   do about each (re-run, first-run dispatch, log diagnosis) and what is
-   still red?
-7. **Open work queue.** High-priority items by name; human-decision items;
-   what got drained this patrol; open/claimed/cleared counts.
-8. **Standing acceptance test.** Walker fresh? Findings count; name any
-   surface/persona that failed.
-9. **Deploy + artifact freshness.** Is live serving what the default branch
-   built, or is it behind — and is that a real lag or two clocks? Which
-   contracted artifacts are stale, by how much against their contract, and
-   which are unknown (unmeasured, not fresh)?
-10. **Today's highest-leverage target.** Given the above, what one thing
-    would move the needle most — fix a regression, clear a high-impact
-    alert, ship a held observation-window decision, or something the audit
-    surfaced that's not yet ticketed. One specific action.
+## Step 7: Append, never rewrite (invariant)
 
-Don't propose a plan. Don't ask for direction. Report and name the target.
-The human picks.
+Everything the patrol writes is additive: a comment, never an issue-body
+overwrite; a new baseline file, never an edited old one; a new commit, never
+an amend. The next stateless reader needs the history intact.
+
+## Step 8: Report
+
+Plain prose. Be specific: name the surface, class or file.
+
+1. **What shipped** in the last 24 hours, by state, from the merge log.
+2. **Defects and gates.** Did the critical-defect gauge hold its floor? New
+   or cleared alerts, and the net direction.
+3. **DONE holds.** Classes that crossed their window; any backsliding.
+4. **Observation windows.** Expired, and due within 7 days.
+5. **Ops rails.** Broken or stale workflows, what the patrol did about each,
+   and what is still red.
+6. **Deploy and freshness.** Live versus built, real lag or two clocks; stale
+   and unknown artifacts.
+7. **Lanes and queue.** Lanes archived; high-priority and human-decision
+   items; what was drained; counts.
+8. **Acceptance walk.** Fresh or stale; findings by surface.
+9. **Today's highest-leverage target.** One specific action.
+
+Do not propose a plan or ask for direction. Report, name the target, and let
+the human pick.
