@@ -20,6 +20,17 @@ incident behind each rule that is new in 3.0.
 
 ## 1. Install
 
+**Two ways to install.** The default is `./install.sh <target>`: it
+copies the full prose brief (`templates/AGENTS.md` and the `CLAUDE.md`
+pointer) and the seven routines, and you edit the copies. Expect about
+20 minutes to your first routine. The alternative is
+`python3 adopt.py <target>`, for teams keeping rules as data across many
+repositories. It renders a compact `AGENTS.md` from
+`sdlc/rules/upstream.yaml` plus a local overlay, and
+`python3 -m sdlc doctor <target>` checks it in three states. Pick one
+per repository. If both run, adopt proposes rather than overwrites. The
+steps below follow the default; the tools are in `sdlc/README.md`.
+
 1. **Run the installer**, or copy by hand. `./install.sh <your-repo>`
    copies the brief and the routines into your repository. It is
    idempotent, and it never overwrites a file that differs from the
@@ -141,8 +152,6 @@ Do not adopt everything on day one. A kit adopted all at once is the
 ---
 
 ## Placeholder reference
-
-<!-- XO: re-check placeholder table after templates land -->
 
 Every `{{PLACEHOLDER}}` in `templates/` and in these guides. Fill each one
 in the same pass. Check with `grep -rho '{{[A-Z_]*}}' .` after install:

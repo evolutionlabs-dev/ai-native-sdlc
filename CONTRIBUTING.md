@@ -1,86 +1,109 @@
 # Contributing
 
-This kit is a method plus a small set of standalone tools, published so
-other teams running AI coding agents against real repositories don't have
-to re-derive the same lessons the hard way. Contributions are welcome —
-especially from people who have actually run this in anger and found a gap.
+This kit is a method plus a small toolchain for running AI coding agents
+against real repositories. Contributions are welcome, especially from
+people who ran it somewhere new and found a gap.
+
+AI contributors are welcome too. Proposing is not accepting: a person or
+the gates admit a change, never the proposer. If you are an agent, read
+[AGENTS.md](AGENTS.md) first; it is the brief for working on this repository.
 
 ## Before you open anything
 
-- **Search first.** Check open and closed issues, and skim the relevant
-  file in `docs/` — the reasoning behind a rule is usually written down
-  next to the rule, and your proposed change may already be a known
-  trade-off with a reason it's the way it is.
-- **Small, focused changes over sweeping rewrites.** A pull request that
-  changes one command file, one section of `CLAUDE.md`, or one tool is easy
-  to review and easy to revert if it's wrong. A pull request that touches
-  everything is neither.
+- **Search first.** Check open and closed issues, and read the rule you
+  want to change. Its why, and its receipt in
+  [docs/receipts.md](docs/receipts.md), may already answer you.
+- **Small and focused.** One rule, one routine or one tool per pull
+  request. Easy to review, easy to revert.
 
-## The house standards that apply to contributions
+## How layers work
 
-This kit practices what it preaches. Contributions are held to the same
-bars the method itself argues for:
+Every rule in `templates/AGENTS.md` carries one line under its heading:
+`**Layer:** invariant`, `contract`, `binding`, or `capability (re-measure
+each model generation)`. A new rule needs one; `kit_check` fails without it.
 
-- **Plain English first, receipts underneath.** Explain what changed and why
-  in a way a busy reviewer can understand in one pass. Put the detailed
-  reasoning, examples, or edge cases below the summary, not instead of it.
-- **A rule carries its own reasoning, or it gets deleted.** If you're adding
-  a new principle, ritual step, or check, write down the failure mode it
-  prevents — in plain terms a stranger to your team could evaluate, not a
-  reference to an internal incident number nobody else can look up. "This
-  exists because X went wrong in a way that cost Y" is a defensible rule.
-  "Trust me, we needed this" is not, and will eventually get deleted by
-  someone who doesn't remember why it's there.
-- **Three states, not two, for anything that measures something.** A check,
-  gate, or gauge should be able to report "clear," "problem found," or "I
-  could not tell" — collapsing the third state into either of the first two
-  is a bug, not a simplification. A tool that reports "fine" when it
-  actually couldn't look is worse than no tool at all, because it gets
-  trusted more than an honestly broken one.
-- **No gate that cannot fail.** If you add an automated check, make sure it
-  can actually catch the thing it claims to catch — write a test that
-  deliberately breaks the invariant and confirm the check goes red on it.
-  A check that always passes because it validates a fact that's true by
-  construction is worse than no check, because it looks like coverage.
-- **Judgment questions stay judgment questions.** Several of the review
-  rituals in this kit deliberately require a written, human-authored answer
-  instead of a green checkmark, because the question genuinely can't be
-  mechanized honestly. Don't "fix" one of these by making it print a
-  checkbox — that reintroduces the exact failure the rest of this list is
-  trying to prevent.
+- **invariant:** true of any fleet of stateless AI workers, because AI
+  forgets, keeps moving forward and can confabulate. Changes only on
+  evidence that AI itself changed.
+- **contract:** what any team must provide, whatever its tools.
+- **binding:** today's tool, swappable.
+- **capability:** an assumption about current models; re-measure it.
 
-## What will be accepted
+If you cannot justify an invariant in one line from those three facts,
+label it a contract. [docs/layers.md](docs/layers.md) has the full guide.
+A change that moves a rule between layers says why in the pull request.
 
-- Bug fixes to the installer, or to the kit's own build and scrub checks,
-  with a test that would have caught the bug.
-- New or improved genericized command templates, provided every
-  project-specific detail has been turned into a clearly named
-  `{{PLACEHOLDER}}` or removed.
-- Clarifications, corrections, or better examples in `docs/` — especially
-  from people applying the method somewhere different from where it was
-  built.
-- New principles or ritual steps, provided they come with the plain-language
-  reasoning described above and don't assume a specific vendor, CLI, or
-  proprietary tool that most adopters won't have.
+## Run the gates before a pull request
+
+```bash
+python3 scripts/kit_check.py
+python3 -m pytest -q
+python3 scripts/build_dist.py --check
+```
+
+All three must pass. CI runs the same three. If you changed anything that
+ships, rebuild the release with `python3 scripts/build_dist.py` and commit
+`dist/`. Red is not green, and neither is cannot-measure.
+
+**The seeded canary.** The scrub list in `scripts/scrub_terms.sha256`
+holds only SHA-256 hashes of never-public terms, and one of them is a
+seeded canary. Before the scrub may read clear, `kit_check` plants the
+canary in a test line and must catch it. The canary is built from pieces
+in code, so it never appears whole in the tree. Do not remove it from the
+list: without it the scrub cannot prove it can go red, and reads
+cannot-measure. Maintainers may add a private list at run time with
+`--scrub-extra` or `KIT_SCRUB_TERMS_EXTRA`.
+
+**Retired terms.** The vocabulary check fails on the old names for the
+coordinator seat. A line that must name one on purpose, such as a rename
+map, carries the marker `kit-check: allow-retired-term` on the same line.
+Use it rarely. Each use is counted in the check's output.
+
+## Never public
+
+Nothing from anyone's private project enters this kit: no names of people,
+customers, products or repositories; no numbers that identify (issue
+numbers, commit hashes, prices, budgets, bills); no infrastructure or
+vendor details; no quotes. Generalise every incident into one plain
+sentence that keeps its shape: "a daily summary reported nothing shipped
+on a day with many merges, because its reader could not see the merge
+log." A stranger should be able to judge the rule from that sentence alone.
+
+## The bars that still hold
+
+These held in 2.0 and hold now.
+
+- **Three states, not two.** Anything that measures reports clear, breach
+  or cannot-measure. Collapsing "could not look" into "fine" is a bug, not
+  a simplification.
+- **No gate that cannot fail.** A new check comes with a test that plants
+  the defect and sees it go red, and one that removes an input and sees
+  cannot-measure.
+- **Judgment stays judgment.** Some review questions need a written
+  answer, not a checkbox. Do not mechanize one into a green tick.
+
+And the rules about rules:
+
+- **Rules with receipts.** A new rule names the failure it prevents, as a
+  generalised incident, and a one-line why. "Trust us" gets deleted.
+- **Tight.** Plain, short sentences. No em-dashes in new text. A rule a
+  team could not defend does not go in.
+- **Vendor-neutral.** Say "your agent" and "the coordinator". Name a
+  vendor only where a path is vendor-specific.
+- **Standard library only** for the tools. No required network call,
+  service or paid dependency.
 
 ## What will not be accepted
 
-- Anything that hardcodes a specific company's, product's, or client's name,
-  branding, or business details into a template meant to be generic.
-- New mechanized "gates" that print green/red without an accompanying test
-  proving they can actually go red.
-- Rewriting a judgment-only review question into an automated checkbox.
-- Large, unrequested reformattings or rewrites bundled with unrelated
-  substantive changes — split them into separate pull requests.
-- Anything that adds a required external dependency, network call, or paid
-  service to what is meant to be a small, low-dependency kit.
+- A company's, product's or client's name or details in a generic template.
+- A gate without a test proving it can go red.
+- A judgment question turned into a checkbox.
+- A large reformat bundled with a real change. Split them.
 
 ## How to propose a change
 
-1. Open an issue describing the gap or problem before writing a large patch,
-   unless the fix is small and obviously correct.
-2. For small, obviously-correct fixes, just open the pull request.
-3. Include, in the PR description: what changed, why (the failure mode it
-   prevents or the gap it closes), and how you verified it.
-4. Expect review to ask the same questions this kit asks of its own
-   contributors — that consistency is the point.
+1. Open an issue first for anything large. Small, obviously correct fixes
+   can go straight to a pull request.
+2. Work on a branch. `main` and release tags belong to the maintainers.
+3. Say what changed, why (the failure it prevents), its layer, and how you
+   verified it. Paste the tail of the three gates.
