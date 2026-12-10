@@ -701,3 +701,19 @@ def test_dist_messages_name_a_maintainer_not_a_house_seat(good: Path):
     write(good, "dist/ai-native-sdlc-2.0.0.zip", "old")
     r = result(good, "version")
     assert any("a maintainer must git rm it" in d for d in r.details)
+
+
+# ------------------------------------------------------------- version outside a clone
+
+def test_unpacked_release_without_dist_reads_clear_and_says_dist_not_checked(good: Path):
+    shutil.rmtree(good / "dist")
+    shutil.rmtree(good / ".git")  # what an unzipped release looks like
+    r = result(good, "version")
+    assert r.status == "CLEAR"
+    assert "dist/ not checked" in r.reason
+
+
+def test_clone_without_dist_cannot_measure(good: Path):
+    shutil.rmtree(good / "dist")
+    assert (good / ".git").exists()
+    assert result(good, "version").status == "CANNOT-MEASURE"

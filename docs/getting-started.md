@@ -56,7 +56,8 @@ If both run on one repository, adopt proposes rather than overwrites.
    every unfilled `{{PLACEHOLDER}}` it copied. The full table is at the
    end of this page (installed as `docs/ai-native-sdlc/getting-started.md`).
    An agent that reads a literal `{{TEST_RUNNER}}` does not know what
-   command to run, and it will guess.
+   command to run, and it will guess. `./install.sh --check <target>`
+   fails until none is left.
 4. **Put the routines where your tool finds them.** By default they go
    to `.claude/commands/`, which is where Claude Code looks for slash
    commands. `./install.sh --commands-dir <dir> <target>` puts them where
@@ -170,8 +171,9 @@ Do not adopt everything on day one. A kit adopted all at once is the
 
 Every `{{PLACEHOLDER}}` in `templates/` and in these guides. The
 installer lists the unfilled ones it copied. Fill each one in the same
-pass, then check with `grep -rho '{{[A-Z_]*}}' AGENTS.md .claude/` after
-install: the output should be empty.
+pass, then check with `./install.sh --check <target>` from the kit
+folder. It writes nothing, lists what is left, and exits non-zero while
+any placeholder remains, so it can run in CI.
 
 | Placeholder | Meaning | Example |
 |---|---|---|

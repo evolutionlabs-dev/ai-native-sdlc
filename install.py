@@ -5,6 +5,7 @@
     python3 install.py <target-repo>                       # idempotent
     python3 install.py <target-repo> --commands-dir <dir>  # routines elsewhere
     python3 install.py <target-repo> --force               # overwrite files that differ
+    python3 install.py <target-repo> --check               # write nothing; fail while placeholders remain
     ./install.sh <target-repo>                             # the same, shell wrapper
 
 What it copies, found by glob so new files need no code change:
@@ -26,9 +27,17 @@ After installing, it lists every distinct {{PLACEHOLDER}} still unfilled in
 the installed templates, with a pointer to the table that explains each one
 in docs/ai-native-sdlc/getting-started.md.
 
-Exit: 0 installed (or nothing to do); 1 the target is not a directory or
---commands-dir leaves the target; 2 the kit is incomplete (no templates/ or
-no docs/), so nothing was installed.
+--check writes nothing. It reads the installed files and exits 0 when no
+placeholder is left (clear), 1 while any remain (breach), and 2 when the
+target has no installed AGENTS.md to read (cannot-measure). Put it in CI.
+
+A repository already adopted with adopt.py (it has .sdlc/edition.json) is
+refused, because both paths write AGENTS.md; pass --force to switch paths
+on purpose.
+
+Exit: 0 installed (or nothing to do); 1 the target is not a directory,
+--commands-dir leaves the target, or the target was adopted with adopt.py;
+2 the kit is incomplete (no templates/ or no docs/), so nothing was installed.
 
 This is the prose path. For the tool path (infer the repo, render a one-page
 AGENTS.md from rules as data, and grade it with the doctor), see adopt.py and
@@ -135,6 +144,11 @@ def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs
         result.update(note=f"--commands-dir {commands_dir} must be a relative path inside the target; "
                            "nothing installed", code=1)
         return result
+    if (target / ".sdlc" / "edition.json").exists() and not force:
+        result.update(note=f"{target} was adopted with adopt.py (.sdlc/edition.json), and both paths "
+                           "write AGENTS.md; pick one owner. Edit .sdlc/overlay.yaml and re-run adopt.py, "
+                           "or pass --force to switch to the prose path on purpose. Nothing installed", code=1)
+        return result
     files = plan(templates, docs, cdir)
     for src, rel, _kind in files:
         dest = target / rel
@@ -162,6 +176,19 @@ def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs
     return result
 
 
+def check(target: Path, templates: Path = TEMPLATES, docs: Path = DOCS,
+          commands_dir: str = DEFAULT_COMMANDS_DIR) -> tuple[str, dict[str, list[str]]]:
+    """Read-only: ('clear' | 'breach' | 'cannot-measure', unfilled placeholders)."""
+    target = Path(target)
+    cdir = _commands_dir(commands_dir)
+    if not (target / "AGENTS.md").is_file() or cdir is None:
+        return "cannot-measure", {}
+    rels = [rel for _, rel, kind in plan(templates, docs, cdir)
+            if kind == "template" and (target / rel).is_file()]
+    found = unfilled(target, rels)
+    return ("breach" if found else "clear"), found
+
+
 def main(argv: list[str] | None = None) -> int:
     first, _, rest = __doc__.partition("\n")
     ap = argparse.ArgumentParser(prog="install.py", description=first, epilog=rest,
@@ -170,7 +197,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true", help="overwrite existing files that differ from the kit's")
     ap.add_argument("--commands-dir", default=DEFAULT_COMMANDS_DIR, metavar="DIR",
                     help=f"where the routines go, relative to the target (default: {DEFAULT_COMMANDS_DIR})")
+    ap.add_argument("--check", action="store_true",
+                    help="write nothing; exit 1 while any placeholder is unfilled in the installed files")
     args = ap.parse_args(argv)
+
+    if args.check:
+        state, found = check(args.target, commands_dir=args.commands_dir)
+        if state == "cannot-measure":
+            print(f"install --check: cannot-measure: no installed AGENTS.md in {args.target} to read")
+            return 2
+        for name, where in found.items():
+            print(f"  {{{{{name}}}}}  " + ", ".join(where))
+        print(f"install --check: {state}: {len(found)} placeholder(s) unfilled"
+              + (f" (see {GUIDE})" if found else ""))
+        return 1 if found else 0
 
     r = install(args.target, force=args.force, commands_dir=args.commands_dir)
     if "note" in r:

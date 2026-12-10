@@ -291,8 +291,8 @@ Why: three different claims; blurring them is the commonest over-report.
 
 Dispatch the first run of a NEW scheduled job right after merging. But
 **never hand-dispatch an existing job that writes the real record** to
-test a fix; its scheduled run is the production check. Hand runs once
-rebuilt a saved day and set off a false replay alarm.
+test a fix; its scheduled run is the production check. A hand run once
+rewrote a day of real records and set off a false alarm.
 
 Passing tests is necessary, not sufficient. **The hold is derived.** For a
 defect with daily baseline rate `λ` and dispersion `φ` (burstiness; 1 for

@@ -179,8 +179,12 @@ def check_version(root: Path) -> Result:
 
     dist = root / "dist"
     expected_zip = f"ai-native-sdlc-{version}.zip"
+    dist_skipped = False
     if not dist.is_dir():
-        missing.append("dist/ folder")
+        if (root / ".git").exists():
+            missing.append("dist/ folder")
+        else:
+            dist_skipped = True  # an unpacked release carries no dist/; the dist half does not apply
     else:
         names = sorted(p.name for p in dist.iterdir() if p.is_file() and not p.name.startswith("."))
         if expected_zip not in names:
@@ -212,6 +216,9 @@ def check_version(root: Path) -> Result:
         return Result(name, BREACH, f"{len(problems)} disagreement(s) with VERSION {version}", problems + missing)
     if missing:
         return Result(name, CANNOT, "could not read every version source", missing)
+    if dist_skipped:
+        return Result(name, CLEAR, f"VERSION, README and CHANGELOG agree on {version}; "
+                                   "dist/ not checked (an unpacked release carries none; clone only)")
     return Result(name, CLEAR, f"VERSION, README, CHANGELOG and dist agree on {version}")
 
 

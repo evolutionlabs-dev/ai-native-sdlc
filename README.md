@@ -78,7 +78,8 @@ The installer lists every placeholder it copied that is still unfilled.
 Then, in your repository:
 
 1. Fill in every placeholder. The table is at the end of
-   `docs/ai-native-sdlc/getting-started.md`.
+   `docs/ai-native-sdlc/getting-started.md`. `./install.sh --check <target>`
+   writes nothing and fails until none is left; put it in CI.
 2. Cut any rule your team cannot defend. Keep the invariants.
 3. Wire your own gates. The kit says what each gate must do; it ships no test runner.
 4. Run one routine end to end. `end-of-day` is a cheap first.
@@ -88,7 +89,9 @@ in your placeholders takes longer. Neither figure has been measured.
 
 ## Two ways to install
 
-Pick one per repository. Both write `AGENTS.md`.
+Pick one per repository. Both write `AGENTS.md`, so the installer
+refuses a repository already adopted with `adopt.py`, and `adopt.py`
+proposes rather than overwrites a brief the installer wrote.
 
 **The prose brief (default).** `./install.sh <target>` copies the full
 brief (`templates/AGENTS.md` and the `CLAUDE.md` pointer), the seven

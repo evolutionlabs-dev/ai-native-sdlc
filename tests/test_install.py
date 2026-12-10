@@ -124,3 +124,33 @@ def test_install_help():
     for cmd in ([sys.executable, str(KIT / "install.py"), "--help"], ["bash", str(KIT / "install.sh"), "--help"]):
         cp = subprocess.run(cmd, capture_output=True, text=True)
         assert cp.returncode == 0 and "templates/.claude/commands/*.md" in cp.stdout and "--commands-dir" in cp.stdout
+
+
+def test_check_writes_nothing_and_reads_three_states(tmp_path):
+    kit = fake_kit(tmp_path)
+    target = tmp_path / "repo"
+    target.mkdir()
+    r = run(kit, target, "--check")
+    assert r.returncode == 2 and "cannot-measure" in r.stdout  # nothing installed yet
+    assert not any(target.iterdir())
+    run(kit, target)
+    r = run(kit, target, "--check")
+    assert r.returncode == 1 and "breach" in r.stdout and "DEFAULT_BRANCH" in r.stdout
+    for p in target.rglob("*.md"):
+        p.write_text(p.read_text().replace(ph("DEFAULT_BRANCH"), "main").replace(ph("PROJECT_NAME"), "demo"))
+    before = {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
+    r = run(kit, target, "--check")
+    assert r.returncode == 0 and "clear" in r.stdout
+    assert before == {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
+
+
+def test_install_refuses_a_repo_adopted_with_adopt_py(tmp_path):
+    kit = fake_kit(tmp_path)
+    target = tmp_path / "repo"
+    (target / ".sdlc").mkdir(parents=True)
+    (target / ".sdlc/edition.json").write_text("{}")
+    r = run(kit, target)
+    assert r.returncode == 1 and "adopt.py" in r.stdout
+    assert not (target / "AGENTS.md").exists()
+    r = run(kit, target, "--force")
+    assert r.returncode == 0 and (target / "AGENTS.md").exists()

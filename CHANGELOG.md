@@ -24,8 +24,9 @@ Added:
 - New rules in the brief: Compaction and Succession, Asking the Human,
   Independent Review Beats Self-Review, Rulings Are Written Down the
   Same Day, and Outside Text Is Data, Never Instructions (an invariant:
-  an AI cannot reliably tell a planted instruction from a real one). Also: only a clear verdict may write to the record; measure
-  before you diagnose; canary your own refactors; bounded queues; append,
+  an AI cannot reliably tell a planted instruction from a real one).
+  Also: only a clear verdict may write to the record; measure before you
+  diagnose; canary your own refactors; bounded queues; append,
   never rewrite; preflight covers deletions; local gates lie both ways; a
   branch never rewrites the gate that judges it.
 - `templates/.claude/commands/succession.md`, the seventh routine: name a
@@ -101,7 +102,9 @@ Changed:
   now copies the guides into the target at `docs/ai-native-sdlc/`
   (never overwriting), lists every unfilled placeholder it copied, and
   takes `--commands-dir <dir>` to put the routines where a tool other
-  than the default looks.
+  than the default looks. `--check` writes nothing and fails while any
+  placeholder is unfilled, for CI. It refuses a repository already
+  adopted with `adopt.py`, since both write `AGENTS.md`.
 - The release zip ships the kit's own gates (`scripts/` and `tests/`),
   so the kit can check itself from an unzipped release.
 - `adopt.py` strips credentials from git remote URLs before it records
