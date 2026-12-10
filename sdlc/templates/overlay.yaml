@@ -1,4 +1,4 @@
-# Your house rules for ai-native-sdlc. This file is yours; upgrades never touch it.
+# House rules for [[project]]. This file is yours; kit upgrades never touch it.
 # A rule with a new id is added; a rule with an upstream id replaces it.
 # `drop` removes upstream rules. Rules marked keep: true upstream cannot be
 # dropped or replaced; adopt.py refuses an overlay that tries.

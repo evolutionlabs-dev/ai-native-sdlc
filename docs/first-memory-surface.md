@@ -23,7 +23,8 @@ Open one issue that every session is told to read first. Give it a title
 nobody can miss, such as `Agent Protocol: Read This First`, and pin it.
 Keep the body short, a pointer and not a copy of the brief. It says:
 
-- where the brief lives (`AGENTS.md`), and that it loads automatically;
+- where the brief lives (`AGENTS.md`), and that a session must not
+  assume its tool loaded it: check, and read it if not;
 - the starting label vocabulary and what each label means (Step 2);
 - how to claim an issue before working on it (Step 4);
 - that "needs a human decision" means stop and wait;
@@ -48,13 +49,14 @@ on evidence:
 - **Area:** which part of the system (`area/api`, `area/docs`). Add one
   when a real division appears, not before.
 - **Type:** what kind of work (`type/bug`, `type/feature`, `type/chore`).
-- **Priority:** three levels is enough (`priority/now`, `next`, `later`).
+- **Priority:** three levels is enough: `priority/now`, `priority/next`,
+  `priority/later`.
 - **State:** `state/in-progress`, `state/blocked`,
   `state/needs-human-decision`. The last is a hard stop for every agent.
   It marks a call that trades two legitimate goals against each other,
   where the answer is a judgment no agent should make alone.
-- **Risk:** `risk/destructive`, `risk/irreversible`, so the items that
-  need care stand out in a list.
+- **Risk:** a small `risk/*` family, so the items that need care stand
+  out in a list: `risk/data-loss`, `risk/security`, `risk/cost`.
 
 Keep the total under about thirty. A vocabulary an agent cannot scan in
 one glance has stopped doing its job.
@@ -146,6 +148,8 @@ No chart tool yet? Write the same entry by hand. It is still worth having.
 
 ### Growing the list
 
+**Layer:** contract
+
 Add an attachment point only when a repeated task shape appears that the
 existing ones do not cover. Too many narrow, overlapping points are as
 bad as none: a fresh agent must first work out which one applies.
@@ -162,6 +166,8 @@ enough for a new one, say so in the session report. "No attachment point
 covers this" is information, not a gap to hide.
 
 ### Keeping the list honest
+
+**Layer:** contract
 
 An attachment point nobody has verified in months is worse than none. It
 routes attention, with full confidence, to a neighborhood that may have

@@ -9,9 +9,6 @@ coordinator asks them unprompted. Run it before ANY push: after the gates are
 green, before `/ship-and-verify`. Under push-on-green this review is what
 earns the push; the human is asked only when a stop class applies.
 
-`.claude/commands/` is where Claude Code looks for commands. Any other agent
-tool can use this file the same way: paste it as the prompt.
-
 **Where it sits.** Pre-commit hygiene asks whether the repo is structurally
 sound. The gates ask whether the tests that pin the diff pass. This asks
 whether the WORK is right. `/end-of-day` asks whether the session is closed.
@@ -26,7 +23,7 @@ already has. If you are writing a new checker just for this review, you have
 probably failed Q3 on this file.
 
 ```bash
-{{MANAGER_REVIEW_CMD}}   # mechanical subset: nine rows, judgment rows print UNMEASURED
+{{MANAGER_REVIEW_CMD}}   # mechanical subset: nine rows, judgment rows print cannot-measure
 ```
 
 ---
@@ -38,8 +35,9 @@ you are about to report as fact, and beside each name the command whose output
 you read. A claim with no command is an assumption: measure it now, or label
 it unverified.
 
-- **Silence is not health.** An alarm that did not fire is unmeasured, not
-  green. Unknown is never zero: say "I could not look".
+- **Silence is not health.** An alarm that did not fire is cannot-measure
+  until you show it could fire. Unknown is never zero: say "I could not
+  look".
 - **Your own earlier claims are not evidence.** Saying it twice does not make
   it checked. After a compaction, your summary is carried, not checked.
 
@@ -82,7 +80,7 @@ git log --all -S'<literal you REMOVED>' -- <that file>
 Am I perpetuating anything that should be retired?
 
 ```bash
-{{METRICS_MODULE}} cover <each file you touched>
+{{COVERAGE_LOOKUP_CMD}} <each file you touched>   # which area and index entry cover it
 ```
 
 - **Operational:** code that still runs a retired feature. Confirm its switch
@@ -96,7 +94,7 @@ Am I perpetuating anything that should be retired?
 Is everything I did findable, and what gaps did I see in the map?
 
 ```bash
-{{METRICS_MODULE}} cover <each new or changed file>
+{{COVERAGE_LOOKUP_CMD}} <each new or changed file>
 {{CHART_SCAN_CMD}} >/dev/null && {{CHART_QUERY_CMD}} coverage --check
 git checkout -- <any generated index file>   # derived, never committed (binding)
 ```
@@ -116,11 +114,12 @@ knowledge store or event schema), not just the module I touched?
 {{ARCHITECTURE_READ_CMD}} '<your subject>'      # what does it already hold on this subject?
 ```
 
-- **The gauge** says whether the pipe flows. Read its state field, never a
-  bare row count. Three answers: matched, no result, could not measure. The
-  third never collapses into the second.
-- **The read** asks what the record already knows about your subject. A gauge
-  checked without a read is a pipe checked without a drink.
+- **The gauge** says whether the substrate is carrying data. Read its state
+  field, never a bare row count. Three answers: matched, no result,
+  cannot-measure. The third never collapses into the second.
+- **The read** asks what the record already knows about your subject. A
+  healthy gauge does not tell you what the store holds on your subject, so do
+  both.
 - Then: does the code you touched query the substrate where it plausibly
   should? A module that never reads the shared store redoes its work.
 
@@ -133,8 +132,8 @@ whether the instrument itself changed. A machine can flag a sign change; only
 a reader can ask whether it should point the other way. One sentence per
 headline number.
 
-A gauge once reported an accumulating count as "decreasing" because it read a
-routine cleanup sweep as a decline: a real move on the wrong axis.
+A gauge once read a routine cleanup sweep as a decline in an accumulating
+count: a real move on the wrong axis.
 
 ## Q8: Walk it as a user (contract; WRITTEN)
 
@@ -157,9 +156,8 @@ it ran, not that it reads. Then, per surface:
 - Would you hand it to a non-technical person with no patience for tricks?
 
 The mechanical half can name the surfaces the diff touches. It cannot know
-whether you looked. Three surfaces once shipped on green unit tests without
-anyone opening them; the first human who did found one too dense, with a
-metric nobody could explain.
+whether you looked. Surfaces have shipped on green unit tests that nobody had
+opened, with a headline metric nobody could explain.
 
 **Good answer:** "Two surfaces. (a) Settings panel, walked at phone and
 desktop widths; status carries an icon and the word 'active'. (b) Freshness
@@ -194,9 +192,8 @@ consumer is (a)."
 
 The mechanical half names the sinks (prompt builds, render paths, credentials,
 outbound fetches). It cannot say they are safe. A public text box was once
-being wired straight into a prompt inside an autonomous pipeline with no
-"this is data, not instructions" guard. It was safe that day only because no
-outsider could reach the field yet.
+found wired straight into an autonomous pipeline's prompt with no "data, never
+instructions" guard.
 
 **Good answer:** "Three sinks. (a) The comment field stores visitor text,
 flagged untrusted at write, escaped on render, read by its one consumer as a
@@ -213,10 +210,10 @@ concluded. Name anything you found and did not fix, and whose it is.
 
 - **No stop class applies, and the gates are green on a quiet tree** → push
   through `/ship-and-verify`. No human ask.
-- **A stop class applies** (customer-facing sends; money; secrets created,
-  rotated or exposed; deletions or history rewrites; public surfaces) → ask
-  the human once, naming the class, your recommendation, and the review above
-  as evidence. A yes covers this push only.
+- **One of the five stop classes applies** (see "Build Freely, Push on
+  Green" in `AGENTS.md`) → ask the human once, naming the class, your
+  recommendation, and the review above as evidence. A yes covers this push
+  only.
 - **The diff changes a gate workflow or gate script** → a human reviews it. A
   branch never rewrites the gate that judges it.
 - **A standing "hold"** → no push of any kind until it is lifted.

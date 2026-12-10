@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
 """build_dist.py: build the kit's release zip, deterministically.
 
-Writes `dist/ai-native-sdlc-<VERSION>.zip` and `dist/SHA256SUMS`. The same
-tree always gives the same bytes: entries are sorted, every entry carries
-the fixed timestamp 2026-12-10 00:00:00, permissions are fixed by file type
-(0755 for shell scripts, 0644 for everything else), and entries are stored
-uncompressed so no zlib version can change the output.
+Writes `dist/ai-native-sdlc-<VERSION>.zip` and `dist/SHA256SUMS`.
+
+What ships is exactly what git tracks (`git ls-files`), minus dist/ itself:
+an untracked file never ships, and a tree that is not a git work tree is
+refused loudly. That includes scripts/ and tests/, so the kit can check
+itself from the zip, plus the CI workflow, pyproject.toml and .gitattributes;
+the build refuses when any of those is not tracked.
+
+The same tree always gives the same bytes: entries are sorted, every entry
+carries the fixed timestamp 2026-12-10 00:00:00, permissions are fixed by
+content (0755 for `*.sh` and any file starting with `#!`, 0644 for
+everything else), and entries are stored uncompressed so no zlib version
+can change the output. .gitattributes (`* text eol=lf`) keeps line endings
+the same on every checkout.
 
 It never deletes anything. Files from older releases left in dist/ are
-reported, and a person removes them with `git rm`.
+reported, and a maintainer removes them with `git rm`.
 
     python scripts/build_dist.py            # build into dist/
     python scripts/build_dist.py --check    # rebuild in a temp dir, compare to dist/
@@ -22,22 +31,19 @@ import argparse
 import hashlib
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
 FIXED_TIME = (2026, 12, 10, 0, 0, 0)
-SHIP_DIRS = ["templates", "docs", "sdlc"]
-SHIP_FILES = [
-    "adopt.py", "LICENSE-MIT.txt", "LICENSE-DECISION.md", "README.md",
-    "CHANGELOG.md", "CONTRIBUTING.md", "VERSION", "AGENTS.md",
-]
-SHIP_GLOBS = ["install.*"]
+EXCLUDE_DIRS = ("dist/",)
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".git"}
 SKIP_NAMES = {".DS_Store", "Thumbs.db"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
-REQUIRED = ["VERSION", "README.md", "templates"]
+REQUIRED_FILES = ["VERSION", "README.md", "pyproject.toml", ".gitattributes", ".github/workflows/ci.yml"]
+REQUIRED_DIRS = ["templates/", "docs/", "sdlc/", "scripts/", "tests/"]
 
 
 def zip_name(version: str) -> str:
@@ -54,38 +60,49 @@ def read_version(root: Path) -> str:
     return version
 
 
-def _keep(path: Path) -> bool:
-    return path.name not in SKIP_NAMES and path.suffix not in SKIP_SUFFIXES
+def _keep(relpath: str) -> bool:
+    parts = relpath.split("/")
+    name = parts[-1]
+    return (not relpath.startswith(EXCLUDE_DIRS) and not any(p in SKIP_DIRS for p in parts[:-1])
+            and name not in SKIP_NAMES and os.path.splitext(name)[1] not in SKIP_SUFFIXES)
+
+
+def tracked(root: Path) -> list[str]:
+    """Every file git tracks under root, as POSIX paths relative to root. Refuses outside a work tree."""
+    try:
+        top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"build_dist: cannot run git ({exc}); the release is built from git ls-files")
+    if top.returncode != 0:
+        raise SystemExit(f"build_dist: {root} is not a git work tree; the release is built from "
+                         "git ls-files, so nothing was built")
+    if Path(top.stdout.strip()).resolve() != root.resolve():
+        raise SystemExit(f"build_dist: {root} is inside the git work tree {top.stdout.strip()}, "
+                         "not its top; run from the kit's own checkout")
+    cp = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached"],
+                        capture_output=True, timeout=60, check=False)
+    if cp.returncode != 0:
+        raise SystemExit("build_dist: git ls-files failed: " + cp.stderr.decode("utf-8", "replace").strip())
+    return sorted({n for n in cp.stdout.decode("utf-8").split("\0") if n})
 
 
 def shippable(root: Path) -> list[str]:
     """Relative POSIX paths of every file the release ships, sorted."""
-    missing = [r for r in REQUIRED if not (root / r).exists()]
+    files = [f for f in tracked(root) if _keep(f)]
+    gone = [f for f in files if not (root / f).is_file()]
+    if gone:
+        raise SystemExit("build_dist: tracked but missing from the work tree: " + ", ".join(gone))
+    have = set(files)
+    missing = [f for f in REQUIRED_FILES if f not in have]
+    missing += [d for d in REQUIRED_DIRS if not any(f.startswith(d) for f in files)]
     if missing:
-        raise SystemExit("build_dist: missing required input(s): " + ", ".join(missing))
-    out: set[str] = set()
-    for d in SHIP_DIRS:
-        base = root / d
-        if not base.is_dir():
-            continue
-        for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [n for n in dirnames if n not in SKIP_DIRS]
-            for name in filenames:
-                p = Path(dirpath) / name
-                if p.is_file() and _keep(p):
-                    out.add(p.relative_to(root).as_posix())
-    for f in SHIP_FILES:
-        if (root / f).is_file():
-            out.add(f)
-    for g in SHIP_GLOBS:
-        for p in root.glob(g):
-            if p.is_file() and _keep(p):
-                out.add(p.relative_to(root).as_posix())
-    return sorted(out)
+        raise SystemExit("build_dist: required input(s) not tracked by git: " + ", ".join(missing))
+    return files
 
 
-def mode_for(relpath: str) -> int:
-    return 0o755 if relpath.endswith(".sh") else 0o644
+def mode_for(relpath: str, data: bytes = b"") -> int:
+    return 0o755 if relpath.endswith(".sh") or data.startswith(b"#!") else 0o644
 
 
 def build(root: Path, out_dir: Path) -> tuple[Path, Path, list[str]]:
@@ -98,11 +115,12 @@ def build(root: Path, out_dir: Path) -> tuple[Path, Path, list[str]]:
     tmp = zpath.with_name(zpath.name + ".tmp")
     with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
         for relpath in files:
+            data = (root / relpath).read_bytes()
             info = zipfile.ZipInfo(prefix + relpath, date_time=FIXED_TIME)
             info.create_system = 3  # unix, so the mode bits below are honoured
-            info.external_attr = (0o100000 | mode_for(relpath)) << 16
+            info.external_attr = (0o100000 | mode_for(relpath, data)) << 16
             info.compress_type = zipfile.ZIP_STORED
-            zf.writestr(info, (root / relpath).read_bytes())
+            zf.writestr(info, data)
     os.replace(tmp, zpath)
     digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
     sums = out_dir / "SHA256SUMS"
@@ -138,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                 elif committed.read_bytes() != built.read_bytes():
                     problems.append(f"dist/{built.name} differs from a fresh build")
         for s in stale_files(dist, version):
-            print(f"note: dist/{s} is not built by this version; the XO must git rm it")
+            print(f"note: dist/{s} is not built by this version; a maintainer must git rm it")
         if problems:
             for p in problems:
                 print(f"BREACH  {p}")
@@ -152,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"built {zpath} ({len(files)} files, {zpath.stat().st_size} bytes)")
     print(f"sha256 {digest}")
     for s in stale_files(dist, read_version(root)):
-        print(f"note: dist/{s} is from another release; never deleted here, the XO must git rm it")
+        print(f"note: dist/{s} is from another release; never deleted here, a maintainer must git rm it")
     return 0
 
 

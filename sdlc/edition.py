@@ -4,7 +4,10 @@
 Written by adopt.py beside every install, so "which version am I on, and has
 anything changed since?" is answered from the repository, never from memory.
 The record is a pure function of its inputs (no wall clock), so a re-run
-that changes nothing writes the same bytes.
+that changes nothing writes the same bytes. It never holds an absolute path:
+the project root is recorded as ".", and any string naming the root is
+rewritten relative to it, because the record is committed and a path on one
+machine names its owner and means nothing on another.
 """
 from __future__ import annotations
 
@@ -58,8 +61,35 @@ def kit_identity(kit_root: Path = KIT_ROOT) -> dict:
     return out
 
 
+def _relative(obj, roots: list[str]):
+    """Rewrite every string that names a root so it reads relative to it."""
+    if isinstance(obj, str):
+        for r in roots:
+            obj = obj.replace(r + "/", "./").replace(r, ".")
+        return obj
+    if isinstance(obj, list):
+        return [_relative(x, roots) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _relative(v, roots) for k, v in obj.items()}
+    return obj
+
+
 def build(*, kit: dict, upstream_bytes: bytes, overlay_bytes: bytes | None, rule_ids: list,
-          keep_ids: list, anchors: dict, inferred: dict, files: dict, proposed: list, skipped: list) -> dict:
+          keep_ids: list, anchors: dict, inferred: dict, files: dict, proposed: list, skipped: list,
+          root: Path | None = None) -> dict:
+    roots = []
+    if root is not None:
+        for r in {str(Path(root)), str(Path(root).resolve())}:
+            if len(r) > 1:
+                roots.append(r)
+        roots.sort(key=len, reverse=True)
+    return _relative(_record(kit=kit, upstream_bytes=upstream_bytes, overlay_bytes=overlay_bytes,
+                             rule_ids=rule_ids, keep_ids=keep_ids, anchors=anchors, inferred=inferred,
+                             files=files, proposed=proposed, skipped=skipped), roots)
+
+
+def _record(*, kit: dict, upstream_bytes: bytes, overlay_bytes: bytes | None, rule_ids: list,
+            keep_ids: list, anchors: dict, inferred: dict, files: dict, proposed: list, skipped: list) -> dict:
     return {
         "schema": SCHEMA,
         "kit": kit,

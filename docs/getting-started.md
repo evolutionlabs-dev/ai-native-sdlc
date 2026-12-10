@@ -20,33 +20,48 @@ incident behind each rule that is new in 3.0.
 
 ## 1. Install
 
-**Two ways to install.** The default is `./install.sh <target>`: it
-copies the full prose brief (`templates/AGENTS.md` and the `CLAUDE.md`
-pointer) and the seven routines, and you edit the copies. Expect about
-20 minutes to your first routine. The alternative is
-`python3 adopt.py <target>`, for teams keeping rules as data across many
-repositories. It renders a compact `AGENTS.md` from
-`sdlc/rules/upstream.yaml` plus a local overlay, and
-`python3 -m sdlc doctor <target>` checks it in three states. Pick one
-per repository. If both run, adopt proposes rather than overwrites. The
-steps below follow the default; the tools are in `sdlc/README.md`.
+From a git clone or an unzipped release, run `./install.sh <target>`.
+Allow about 20 minutes for the install and your first routine; filling
+in your placeholders takes longer. Neither figure has been measured.
+
+**Two ways to install. Pick one per repository.**
+
+- **The prose brief (default).** `./install.sh <target>` copies the full
+  brief (`templates/AGENTS.md` and the `CLAUDE.md` pointer), the seven
+  routines and these guides. The brief is the full method, and it is
+  long on purpose for day one: cut what does not apply to you. Your team
+  edits `AGENTS.md` freely from then on.
+- **Rules as data.** `python3 adopt.py <target>` suits teams that keep
+  rules as data across many repositories. It renders a compact rule set
+  into `AGENTS.md` from `sdlc/rules/upstream.yaml` plus a local overlay,
+  and `python3 -m sdlc doctor <target>` checks it in three states. Your
+  team edits `.sdlc/overlay.yaml` and re-runs adopt; it does not edit
+  `AGENTS.md` by hand.
+
+If both run on one repository, adopt proposes rather than overwrites.
+`python3 -m sdlc` works from the kit folder, or anywhere after
+`pip install .` in the kit folder. The tools are described in
+`sdlc/README.md` in the kit. The steps below follow the prose brief.
 
 1. **Run the installer**, or copy by hand. `./install.sh <your-repo>`
-   copies the brief and the routines into your repository. It is
-   idempotent, and it never overwrites a file that differs from the
-   template unless you pass `--force`.
+   copies the brief and the routines into your repository, and the
+   guides into `docs/ai-native-sdlc/`. It is idempotent, and it never
+   overwrites a file that differs from the template unless you pass
+   `--force`. The guides are never overwritten.
 2. **Make `AGENTS.md` your brief.** It is the main file. Many agent tools
    read `AGENTS.md` at the root on their own. `CLAUDE.md` is a three-line
    pointer to it, for tools that look for that name instead. Keep the law
    in one file; a second copy drifts.
-3. **Fill in every placeholder.** The full table is at the end of this
-   page. An agent that reads a literal `{{TEST_RUNNER}}` does not know
-   what command to run, and it will guess.
-4. **Put the routines where your tool finds them.** The routines live in
-   `.claude/commands/`. That path is where one tool looks for slash
-   commands. With any other tool, the same files work as prompts: paste
-   the file, or copy it to that tool's own prompt or command folder. The
-   text is tool-neutral.
+3. **Fill in every placeholder.** When it finishes, the installer lists
+   every unfilled `{{PLACEHOLDER}}` it copied. The full table is at the
+   end of this page (installed as `docs/ai-native-sdlc/getting-started.md`).
+   An agent that reads a literal `{{TEST_RUNNER}}` does not know what
+   command to run, and it will guess.
+4. **Put the routines where your tool finds them.** By default they go
+   to `.claude/commands/`, which is where Claude Code looks for slash
+   commands. `./install.sh --commands-dir <dir> <target>` puts them where
+   another tool looks instead. With any tool, the same files also work as
+   plain prompts: paste the file. The text is tool-neutral.
 5. **Wire your own gates.** The kit ships no test runner, linter or
    staleness checker. "Bring Your Own Gates" in the brief says what each
    gate must do. Use what fits your stack.
@@ -100,7 +115,7 @@ your tool injects it before you debug anything else.
 The agent analyzes, designs, builds, tests and commits freely. The
 coordinator (the session that holds the merge step) pushes when three
 gates are green on a quiet tree: preflight, the meta-suite, and the
-coverage ratchet. Red is not green. "Could not measure" is not green.
+coverage ratchet. Red is not green. Cannot-measure is not green.
 
 Five stop classes wait for a human, per push:
 
@@ -153,9 +168,10 @@ Do not adopt everything on day one. A kit adopted all at once is the
 
 ## Placeholder reference
 
-Every `{{PLACEHOLDER}}` in `templates/` and in these guides. Fill each one
-in the same pass. Check with `grep -rho '{{[A-Z_]*}}' .` after install:
-the output should be empty.
+Every `{{PLACEHOLDER}}` in `templates/` and in these guides. The
+installer lists the unfilled ones it copied. Fill each one in the same
+pass, then check with `grep -rho '{{[A-Z_]*}}' AGENTS.md .claude/` after
+install: the output should be empty.
 
 | Placeholder | Meaning | Example |
 |---|---|---|
@@ -171,12 +187,17 @@ the output should be empty.
 | `{{DOMAIN_CRITICAL_MARKER}}` | The tag on the few tests whose failure means a wrong result reaches a user. | `@pytest.mark.domain_critical` |
 | `{{STALENESS_CHECK}}` | Flags docs and attachment points that claim to be current but are not. | `python scripts/check_stale.py` |
 | `{{ROT_SCAN_CMD}}` | The end-of-day sweep: structure, dead links, stale headers, stale index entries, expired time boxes. | `python -m tools.rot_scan` |
-| `{{METRICS_MODULE}}` | Reads real production data and reports the measures that decide DONE. | `python -m metrics` |
+| `{{METRICS_MODULE}}` | The production-data referee for DONE: reads real production data and says whether the failure a change prevents has stopped. | `python -m metrics` |
+| `{{DONE_TRACKER_CMD}}` | Lists each change class under a DONE hold: its derived window, days held, and any backslide. | `python -m tools.done_tracker` |
+| `{{DONE_FLOOR}}` | The shortest hold, in days, before a change may be called DONE. An overlay value; write its reason beside it. | `7` (a weekly job runs at least once) |
+| `{{DONE_CAP}}` | The longest hold, in days; past it, report "extended watch". An overlay value; write its reason beside it. | `30` (longer than any release cycle) |
+| `{{QUEUE_BOARD_CMD}}` | Shows the open-work queue by priority label, items waiting on a human, and open, claimed and cleared counts. | `python -m tools.queue_board` |
+| `{{COVERAGE_LOOKUP_CMD}}` | Names the area and index entry that cover a file, so a reviewer can tell live from retired and confirm it is findable. | `python -m tools.coverage_lookup` |
 | `{{DATA_DIR}}` | Where derived production data is committed so sandboxed agents can read it. | `data/snapshots/` |
 | `{{SEARCH_TOOL}}` | Lexical search over your issues and docs, the backstop for semantic search. | `python -m tools.search` |
 | `{{CAPABILITY_AUDIT_CMD}}` | Checks a file against the capability registry for local copies of shared tools. | `python -m tools.capability_audit` |
-| `{{ARCHITECTURE_GAUGE_CMD}}` | Reports whether your central shared data layer is carrying anything, and how healthy it is. | `python -m tools.substrate_gauge` |
-| `{{ARCHITECTURE_READ_CMD}}` | Asks that data layer what it already knows about a subject. | `python -m tools.substrate_read` |
+| `{{ARCHITECTURE_GAUGE_CMD}}` | Reports whether your central shared data layer is carrying anything, and how healthy it is. | `python -m tools.data_layer_health` |
+| `{{ARCHITECTURE_READ_CMD}}` | Asks that data layer what it already knows about a subject. | `python -m tools.data_layer_query` |
 | `{{APP_PROBE_CMD}}` | Exercises the real UI or API at realistic sizes. | `npm run probe` |
 | `{{ACCEPTANCE_WALK_CMD}}` | Runs a standing acceptance walk over your user-facing surfaces, if you have one. | `python -m tools.walk` |
 | `{{UAT_LATEST_PATH}}` | Where that walk writes its latest result. | `status/uat_latest.json` |
@@ -186,6 +207,9 @@ the output should be empty.
 | `{{MANAGER_REVIEW_CMD}}` | The mechanical half of the pre-push review; the judgment questions stay hand-written. | `python -m tools.pre_push_review` |
 | `{{CHART_SCAN_CMD}}` | Walks the repository and emits its structural graph. Yours to build or adopt. | `python -m tools.chart_scan` |
 | `{{CHART_QUERY_CMD}}` | Answers questions against the chart: which neighborhood covers a file, which tests pin it. | `python -m tools.chart_query` |
+| `{{EXTRA_STOP_CLASSES}}` | Stop classes your team adds to the five, in the brief's overlay. Write "none" if there are none. | `changes to user permissions` |
+| `{{STANDING_ORDERS_PATH}}` | Where the standing orders (the dated rulings every seat reads) live. | `docs/standing-orders.md` |
+| `{{BRAKE_LOCATION}}` | Where the out-of-band brake lives, and who may pull it. | `a BRAKE file at the repository root; any maintainer` |
 | `{{KERNEL_GEN_CMD}}` | Generates the orientation kernel and checks it with `--check` (`orientation-kernel.md`). | `python -m tools.kernel_gen` |
 
 If you add a placeholder while adapting the kit, add a row here. An

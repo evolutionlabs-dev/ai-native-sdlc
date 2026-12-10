@@ -13,8 +13,7 @@ share changes back. That is the point of publishing a method.
 The share-alike candidate (CC BY-SA 4.0) was withdrawn the same day: it
 deters exactly the adopters the kit exists for, and the copy that shipped in
 the kit was a summary, not the legal code, so it could never have applied as
-written. The decision record lives in the source project's own tracker;
-this file is the copy that ships with the kit.
+written.
 
 ## Which licence covers what
 

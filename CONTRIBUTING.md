@@ -33,6 +33,12 @@ If you cannot justify an invariant in one line from those three facts,
 label it a contract. [docs/layers.md](docs/layers.md) has the full guide.
 A change that moves a rule between layers says why in the pull request.
 
+**The prose brief is canonical.** `templates/AGENTS.md` sets the wording
+and the layer of every rule. `sdlc/rules/upstream.yaml` must agree with
+it: same layer, same conditions, and a `section:` field naming the brief
+heading each rule mirrors. Change the brief first, then the yaml, in the
+same pull request. The `consistency` check fails on any disagreement.
+
 ## Run the gates before a pull request
 
 ```bash
@@ -41,7 +47,10 @@ python3 -m pytest -q
 python3 scripts/build_dist.py --check
 ```
 
-All three must pass. CI runs the same three. If you changed anything that
+All three must pass. CI runs the same three. Among its checks,
+`kit_check` runs `consistency` (the brief and `upstream.yaml` agree on
+every rule's layer) and `statements` (where the kit names the Attention Factory
+statements, the brief lists all 15, exactly and in order). If you changed anything that
 ships, rebuild the release with `python3 scripts/build_dist.py` and commit
 `dist/`. Red is not green, and neither is cannot-measure.
 
@@ -85,7 +94,9 @@ These held in 2.0 and hold now.
 And the rules about rules:
 
 - **Rules with receipts.** A new rule names the failure it prevents, as a
-  generalised incident, and a one-line why. "Trust us" gets deleted.
+  generalised incident, and a one-line why. Its receipt in
+  `docs/receipts.md` names the brief heading and is tagged observed once,
+  observed repeatedly, or inferred. "Trust us" gets deleted.
 - **Tight.** Plain, short sentences. No em-dashes in new text. A rule a
   team could not defend does not go in.
 - **Vendor-neutral.** Say "your agent" and "the coordinator". Name a

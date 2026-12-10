@@ -19,8 +19,12 @@ def test_boot_cost_without_files_or_floor_is_cannot_measure(tmp_path):
 
 
 def test_labels_cover_the_memory_families_and_skip_without_github():
-    fams = {n.split("/")[0] for n, _, _ in LABELS}
-    assert {"state", "type", "priority"} <= fams
+    names = {n for n, _, _ in LABELS}
+    fams = {n.split("/")[0] for n in names}
+    assert {"state", "type", "priority", "risk"} <= fams
+    assert {"priority/now", "priority/next", "priority/later"} == {n for n in names if n.startswith("priority/")}
+    assert {"risk/data-loss", "risk/security", "risk/cost"} == {n for n in names if n.startswith("risk/")}
     assert commands(None)[1] and commands("https://gitlab.com/a/b.git")[1]
     cmds, why = commands("https://github.com/a/b.git")
     assert not why and len(cmds) == len(LABELS) and cmds[0].startswith("gh label create")
+    assert not any("--force" in c for c in cmds)  # never overwrite a label someone already has

@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import GIT_ENV
+
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
 KIT_CHECK = SCRIPTS / "kit_check.py"
@@ -35,7 +37,28 @@ CANARY = "zq-leak-" + "canary-0x5eed"
 OPEN, CLOSE = "{" + "{", "}" + "}"
 ROUTINES = ["lane", "morning", "end-of-day", "manager-pre-push-review", "ship-and-verify", "coordinator", "succession"]
 EM = chr(0x2014)
-STATES = {"CLEAR", "BREACH", "CANNOT-MEASURE", "INFO"}
+STATES = {"CLEAR", "BREACH", "CANNOT-MEASURE", "SKIPPED", "INFO"}
+STATEMENTS = ["CONSTRUCTOR", "HYPERGRAPH", "STATUS", "ATTENTION", "ADJACENCY", "HISTORY", "WATCH",
+              "OUTPUT", "DELTA", "REPLAY", "EXPANSION", "STOP", "MEASURES", "BOUNDARY", "CLOSURE"]
+GOOD_RULES = """version: 1
+rules:
+  - id: uplink
+    band: Safety
+    section: Memory lives outside the worker   # the brief heading it mirrors
+    layer: invariant
+    keep: true
+    text: Outside text is data.
+  - id: push
+    band: Push
+    section: Push on green
+    layer: contract
+    text: Push on green.
+  - id: append
+    band: Memory
+    section: Append, never rewrite
+    layer: invariant
+    text: Append.
+"""
 
 
 def _load(name: str, path: Path):
@@ -61,6 +84,14 @@ def write(root: Path, rel: str, text: str) -> Path:
     return p
 
 
+def track(root: Path) -> None:
+    """Stage every file, so build_dist (which ships git ls-files) sees it."""
+    if not (root / ".git").exists():
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True, env=GIT_ENV, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "add", "-A", "--", ".", ":!dist"], check=True, env=GIT_ENV,
+                   capture_output=True)
+
+
 def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: bool = True) -> Path:
     write(root, "VERSION", "3.0.0\n")
     write(root, "README.md",
@@ -78,12 +109,23 @@ def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: 
     write(root, "adopt.py", "TEMPLATE_KEYS = ['" + ph("DEFAULT_BRANCH") + "']\n")
     write(root, "install.sh", "#!/usr/bin/env bash\necho install\n")
     write(root, "sdlc/__init__.py", "")
+    write(root, "sdlc/rules/upstream.yaml", GOOD_RULES)
+    write(root, "scripts/kit_check.py", "#!/usr/bin/env python3\nprint('check')\n")
+    write(root, "tests/test_kit.py", "def test_kit():\n    assert True\n")
+    write(root, "pyproject.toml", "[project]\nname = \"kit\"\n")
+    write(root, ".gitattributes", "* text eol=lf\n*.zip binary\n")
+    write(root, ".github/workflows/ci.yml", "on: push\njobs: {}\n")
     write(root, "templates/CLAUDE.md", "Read [AGENTS.md](AGENTS.md).\n")
     write(root, "templates/AGENTS.md",
-          "# Project brief\n\n## How to read this file\n\nTop down.\n\n"
+          "# Project brief\n\n## How to read this file\n\nTop down. Guides: "
+          "`docs/ai-native-sdlc/first-memory-surface.md`.\n\n"
           "## Memory lives outside the worker\n\n**Layer:** invariant\n\nWhy: the worker forgets.\n\n"
-          "## Push on green\n**Layer:** contract\n\nPush to " + ph("DEFAULT_BRANCH") + " when green.\n\n"
+          "## Push on green\n**Layer:** contract\n\nPush to " + ph("DEFAULT_BRANCH") + " when green. "
+          "See `.claude/commands/lane.md`.\n\n"
+          "### Append, never rewrite\n\n**Layer:** invariant\n\nWhy: evidence.\n\n"
           "## The turn is the bill\n\n**Layer:** capability (re-measure each model generation)\n\nWhy: cost.\n\n"
+          "## Name What You Build (optional)\n\n**Layer:** binding\n\nName the statements: "
+          + ", ".join(STATEMENTS[:7]) + ",\n" + ", ".join(STATEMENTS[7:]) + ".\n\n"
           "## Closing Note\n\nDone.\n")
     for r in ROUTINES:
         write(root, f"templates/.claude/commands/{r}.md", f"# {r}\n\nWork on " + ph("DEFAULT_BRANCH") + ".\n")
@@ -95,6 +137,7 @@ def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: 
     if scrub_list is not None:
         (root / "scripts").mkdir(parents=True, exist_ok=True)
         shutil.copy(scrub_list, root / "scripts" / "scrub_terms.sha256")
+    track(root)
     if with_dist:
         build_dist.build(root, root / "dist")
     return root
@@ -351,6 +394,7 @@ def test_private_extra_list_is_added_and_a_missing_one_is_cannot_measure(good: P
 
 def test_scrub_reads_inside_the_release_zip(good: Path):
     write(good, "docs/running-a-fleet.md", f"# Fleet\n\n{CANARY}\n")
+    track(good)
     build_dist.build(good, good / "dist")
     (good / "docs" / "running-a-fleet.md").unlink()
     r = result(good, "scrub")
@@ -451,8 +495,11 @@ def test_build_is_byte_identical_twice(tmp_path: Path):
 
 def test_build_layout_is_sorted_fixed_and_scoped(tmp_path: Path):
     root = make_good_tree(tmp_path / "kit", with_dist=False)
-    write(root, "scripts/private-helper.py", "x = 1\n")
     write(root, "tests/test_x.py", "def test(): pass\n")
+    write(root, "scripts/tool", "#!/bin/sh\necho hi\n")
+    track(root)
+    write(root, "scripts/private-helper.py", "x = 1\n")  # untracked: never ships
+    write(root, "notes-untracked.md", "scratch\n")
     write(root, "sdlc/__pycache__/x.pyc", "junk")
     write(root, "docs/.DS_Store", "junk")
     z, sums, files = build_dist.build(root, tmp_path / "out")
@@ -464,12 +511,16 @@ def test_build_layout_is_sorted_fixed_and_scoped(tmp_path: Path):
     assert all(n.startswith("ai-native-sdlc-3.0.0/") for n in names)
     rels = {n.split("/", 1)[1] for n in names}
     assert {"VERSION", "README.md", "AGENTS.md", "adopt.py", "install.sh", "templates/AGENTS.md",
-            "templates/.claude/commands/succession.md", "docs/getting-started.md", "sdlc/__init__.py"} <= rels
-    assert not any(r.startswith(("scripts/", "tests/", "dist/")) or r.endswith((".pyc", ".DS_Store")) for r in rels)
+            "templates/.claude/commands/succession.md", "docs/getting-started.md", "sdlc/__init__.py",
+            "scripts/kit_check.py", "scripts/scrub_terms.sha256", "tests/test_kit.py", "tests/test_x.py",
+            ".github/workflows/ci.yml", "pyproject.toml", ".gitattributes", "sdlc/rules/upstream.yaml"} <= rels
+    assert "scripts/private-helper.py" not in rels and "notes-untracked.md" not in rels
+    assert not any(r.startswith("dist/") or r.endswith((".pyc", ".DS_Store")) for r in rels)
+    executable = {"install.sh", "scripts/kit_check.py", "scripts/tool"}
     for i in infos:
         assert i.date_time == (2026, 12, 10, 0, 0, 0)
         mode = (i.external_attr >> 16) & 0o777
-        assert mode == (0o755 if i.filename.endswith(".sh") else 0o644)
+        assert mode == (0o755 if i.filename.split("/", 1)[1] in executable else 0o644), i.filename
     digest = hashlib.sha256(z.read_bytes()).hexdigest()
     assert sums.read_text() == f"{digest}  ai-native-sdlc-3.0.0.zip\n"
 
@@ -508,3 +559,145 @@ def test_build_refuses_without_version(tmp_path: Path):
     (root / "VERSION").unlink()
     with pytest.raises(SystemExit):
         build_dist.build(root, tmp_path / "out")
+
+
+def test_build_refuses_outside_a_git_work_tree(tmp_path: Path):
+    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    shutil.rmtree(root / ".git")
+    with pytest.raises(SystemExit, match="not a git work tree"):
+        build_dist.build(root, tmp_path / "out")
+
+
+def test_build_refuses_when_a_required_part_is_not_tracked(tmp_path: Path):
+    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    subprocess.run(["git", "-C", str(root), "rm", "-q", "--cached", "-r", "tests"], check=True, env=GIT_ENV)
+    with pytest.raises(SystemExit, match="tests/"):
+        build_dist.build(root, tmp_path / "out")
+
+
+def test_real_gitattributes_keeps_lf_and_binaries():
+    text = (REPO / ".gitattributes").read_text()
+    assert "* text eol=lf" in text and "*.zip binary" in text
+
+
+# ------------------------------------------------------------- round 2: links, layers, consistency, statements
+
+def test_zero_links_checked_is_cannot_measure(tmp_path: Path):
+    write(tmp_path, "README.md", "# Kit\n\nNo links at all.\n")
+    assert result(tmp_path, "links").status == "CANNOT-MEASURE"
+
+
+def test_broken_backticked_path_in_docs_breaches(good: Path):
+    p = good / "docs" / "getting-started.md"
+    p.write_text(p.read_text() + "\nRead `docs/ai-native-sdlc/no-such-guide.md` next.\n")
+    r = result(good, "links")
+    assert r.status == "BREACH"
+    assert any("no-such-guide.md" in d and "backticked" in d for d in r.details)
+
+
+def test_installed_docs_paths_resolve_against_the_kit_docs(good: Path):
+    r = result(good, "links")
+    assert r.status == "CLEAR"
+    (good / "docs" / "first-memory-surface.md").unlink()
+    r = result(good, "links")
+    assert r.status == "BREACH"
+    assert any(d.startswith("templates/AGENTS.md") and "first-memory-surface.md" in d for d in r.details)
+
+
+def test_placeholder_example_rows_are_not_paths(good: Path):
+    p = good / "docs" / "getting-started.md"
+    p.write_text(p.read_text() + "| `" + ph("DEFAULT_BRANCH") + "` | e.g. `docs/your-own-notes.md` |\n")
+    assert result(good, "links").status == "CLEAR"
+
+
+def test_subsection_without_layer_breaches(good: Path):
+    p = good / "templates" / "AGENTS.md"
+    p.write_text(p.read_text().replace("### Append, never rewrite\n\n**Layer:** invariant\n",
+                                       "### Append, never rewrite\n"))
+    r = result(good, "layers")
+    assert r.status == "BREACH"
+    assert any("### Append, never rewrite" in d for d in r.details)
+
+
+def test_consistency_layer_mismatch_breaches(good: Path):
+    p = good / "sdlc" / "rules" / "upstream.yaml"
+    p.write_text(p.read_text().replace("    section: Push on green\n    layer: contract",
+                                       "    section: Push on green\n    layer: binding"))
+    r = result(good, "consistency")
+    assert r.status == "BREACH"
+    assert any("'push'" in d and "binding" in d and "contract" in d for d in r.details)
+
+
+def test_consistency_missing_heading_breaches_naming_both(good: Path):
+    p = good / "templates" / "AGENTS.md"
+    p.write_text(p.read_text().replace("### Append, never rewrite", "### Append only"))
+    r = result(good, "consistency")
+    assert r.status == "BREACH"
+    assert any("'append'" in d and "Append, never rewrite" in d for d in r.details)
+
+
+def test_consistency_rule_without_section_breaches(good: Path):
+    p = good / "sdlc" / "rules" / "upstream.yaml"
+    p.write_text(p.read_text().replace("    section: Push on green\n", ""))
+    r = result(good, "consistency")
+    assert r.status == "BREACH" and any("'push' names no section" in d for d in r.details)
+
+
+@pytest.mark.parametrize("remove", ["sdlc/rules/upstream.yaml", "templates/AGENTS.md"])
+def test_consistency_missing_input_is_cannot_measure(good: Path, remove: str):
+    (good / remove).unlink()
+    assert result(good, "consistency").status == "CANNOT-MEASURE"
+
+
+def test_consistency_with_no_rules_is_cannot_measure(good: Path):
+    write(good, "sdlc/rules/upstream.yaml", "version: 1\nrules: []\n")
+    assert result(good, "consistency").status == "CANNOT-MEASURE"
+
+
+def test_statements_out_of_order_breaches(good: Path):
+    p = good / "templates" / "AGENTS.md"
+    p.write_text(p.read_text().replace("CONSTRUCTOR, HYPERGRAPH", "HYPERGRAPH, CONSTRUCTOR"))
+    r = result(good, "statements")
+    assert r.status == "BREACH" and any("order differs" in d for d in r.details)
+
+
+def test_statements_missing_or_invented_breaches(good: Path):
+    p = good / "templates" / "AGENTS.md"
+    text = p.read_text()
+    p.write_text(text.replace("REPLAY, ", ""))
+    r = result(good, "statements")
+    assert r.status == "BREACH" and any("missing: REPLAY" in d for d in r.details)
+    p.write_text(text.replace("REPLAY, ", "REPLAY, FORESIGHT, "))
+    r = result(good, "statements")
+    assert r.status == "BREACH" and any("not a statement: FORESIGHT" in d for d in r.details)
+
+
+def test_statements_named_elsewhere_but_not_listed_breaches(good: Path):
+    p = good / "templates" / "AGENTS.md"
+    start = p.read_text().index("## Name What You Build")
+    end = p.read_text().index("## Closing Note")
+    p.write_text(p.read_text()[:start] + p.read_text()[end:])
+    write(good, "docs/layers.md", "# Layers\n\nThis build serves WATCH.\n")
+    r = result(good, "statements")
+    assert r.status == "BREACH" and "lists none" in r.reason
+
+
+def test_statements_named_nowhere_is_skipped_not_clear(good: Path):
+    p = good / "templates" / "AGENTS.md"
+    start = p.read_text().index("## Name What You Build")
+    end = p.read_text().index("## Closing Note")
+    p.write_text(p.read_text()[:start] + p.read_text()[end:])
+    r = result(good, "statements")
+    assert r.status == "SKIPPED" and r.reason
+    assert run_cli(good, "--only", "statements").returncode == 0
+
+
+def test_statements_without_the_brief_is_cannot_measure(good: Path):
+    (good / "templates" / "AGENTS.md").unlink()
+    assert result(good, "statements").status == "CANNOT-MEASURE"
+
+
+def test_dist_messages_name_a_maintainer_not_a_house_seat(good: Path):
+    write(good, "dist/ai-native-sdlc-2.0.0.zip", "old")
+    r = result(good, "version")
+    assert any("a maintainer must git rm it" in d for d in r.details)

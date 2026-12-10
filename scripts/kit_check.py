@@ -7,11 +7,14 @@ of:
 
     CLEAR           the check looked and found nothing wrong
     BREACH          the check looked and found a defect (listed)
-    CANNOT-MEASURE  the check could not look (an input is missing)
+    CANNOT-MEASURE  the check could not look (an input is missing, or
+                    there was nothing to look at)
 
 CANNOT-MEASURE is never CLEAR. The exit code is non-zero on any BREACH or
-CANNOT-MEASURE; `--allow-cannot-measure` relaxes only the latter. The
-em-dash count is informational (INFO) and never changes the exit code.
+CANNOT-MEASURE; `--allow-cannot-measure` relaxes only the latter. A check
+that does not apply to this tree reads SKIPPED, says why, and is never
+counted as clear. The em-dash count is informational (INFO) and never
+changes the exit code.
 
 Stdlib only. Usage:
 
@@ -33,6 +36,7 @@ from pathlib import Path
 CLEAR = "CLEAR"
 BREACH = "BREACH"
 CANNOT = "CANNOT-MEASURE"
+SKIPPED = "SKIPPED"
 INFO = "INFO"
 
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", "venv", "node_modules", ".ruff_cache"}
@@ -43,6 +47,11 @@ LAYER_ALLOW = {"how to read this file", "read this first", "closing note"}
 LAYER_VALUES = ("invariant", "contract", "binding", "capability")
 PLACEHOLDER_ALLOW = {"PLACEHOLDER"}  # the generic name the docs use to talk about placeholders
 SCRUB_FILE = "scripts/scrub_terms.sha256"
+RULES_FILE = "sdlc/rules/upstream.yaml"
+BRIEF_FILE = "templates/AGENTS.md"
+INSTALLED_DOCS = "docs/ai-native-sdlc/"  # where install.py puts the kit's docs/ in a target
+STATEMENTS = ["CONSTRUCTOR", "HYPERGRAPH", "STATUS", "ATTENTION", "ADJACENCY", "HISTORY", "WATCH",
+              "OUTPUT", "DELTA", "REPLAY", "EXPANSION", "STOP", "MEASURES", "BOUNDARY", "CLOSURE"]
 EM_DASH = chr(0x2014)
 
 NUMBER_WORDS = {
@@ -183,7 +192,7 @@ def check_version(root: Path) -> Result:
                 continue
             vs = SEMVER_RE.findall(n)
             if any(v != version for v in vs):
-                problems.append(f"dist/{n} carries another version; the XO must git rm it")
+                problems.append(f"dist/{n} carries another version; a maintainer must git rm it")
             else:
                 problems.append(f"dist/{n} is not a release file this version builds")
         sums = dist / "SHA256SUMS"
@@ -208,30 +217,48 @@ def check_version(root: Path) -> Result:
 
 # ---------------------------------------------------------------- 2 layers
 
-def check_layers(root: Path) -> Result:
-    name = "layers"
-    path = root / "templates" / "AGENTS.md"
-    if not path.is_file():
-        return Result(name, CANNOT, "templates/AGENTS.md is missing")
-    lines = path.read_text(encoding="utf-8").splitlines()
-    layer_re = re.compile(r"^\*\*Layer:\*\*\s*(%s)\b" % "|".join(LAYER_VALUES), re.I)
-    rules = 0
-    problems = []
+LAYER_RE = re.compile(r"^\*\*Layer:\*\*\s*(%s)\b" % "|".join(LAYER_VALUES), re.I)
+
+
+def brief_sections(text: str) -> list[tuple[int, str, str, str | None, list[str]]]:
+    """(line number, '##' or '###', heading, layer or None, the 4 lines below) per heading, outside fences."""
+    lines = text.splitlines()
+    out = []
     fenced = False
     for i, line in enumerate(lines):
         if line.lstrip().startswith("```"):
             fenced = not fenced
-        if fenced or not line.startswith("## "):
+        if fenced:
             continue
-        heading = line[3:].strip()
+        m = re.match(r"^(#{2,3}) (.+?)\s*$", line)
+        if not m:
+            continue
+        window = lines[i + 1:i + 5]
+        layer = None
+        for w in window:
+            lm = LAYER_RE.match(w.strip())
+            if lm:
+                layer = lm.group(1).lower()
+                break
+        out.append((i + 1, m.group(1), m.group(2).strip(), layer, window))
+    return out
+
+
+def check_layers(root: Path) -> Result:
+    name = "layers"
+    path = root / BRIEF_FILE
+    if not path.is_file():
+        return Result(name, CANNOT, "templates/AGENTS.md is missing")
+    rules = 0
+    problems = []
+    for lineno, level, heading, layer, window in brief_sections(path.read_text(encoding="utf-8")):
         if heading.lower().rstrip(".:") in LAYER_ALLOW:
             continue
         rules += 1
-        window = lines[i + 1:i + 5]
-        if not any(layer_re.match(w.strip()) for w in window):
+        if layer is None:
             bad = [w.strip() for w in window if w.strip().lower().startswith("**layer:**")]
             why = f"has a Layer line with an unknown value: {bad[0]!r}" if bad else "has no **Layer:** line within 4 lines"
-            problems.append(f"templates/AGENTS.md:{i + 1} '## {heading}' {why}")
+            problems.append(f"templates/AGENTS.md:{lineno} '{level} {heading}' {why}")
     if rules == 0:
         return Result(name, CANNOT, "templates/AGENTS.md has no rule headings to check")
     if problems:
@@ -296,23 +323,66 @@ REF_RE = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 EXTERNAL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
+BACKTICK_MD_RE = re.compile(r"`([A-Za-z0-9_.][A-Za-z0-9_./-]*\.md)`")
+
+
+def strip_fences(text: str) -> str:
+    """Blank out fenced code blocks only, keeping line count and inline code."""
+    out, fenced = [], False
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            out.append("")
+            continue
+        out.append("" if fenced else line)
+    return "\n".join(out)
+
+
+def _path_candidates(root: Path, src: Path, r: str, path_part: str, backticked: bool) -> list[Path]:
+    templates = root / "templates"
+    if path_part.startswith("/"):
+        return [root / path_part.lstrip("/")]
+    cands = [src.parent / path_part]
+    if r.startswith("templates/"):
+        # Template files land at the adopter's repo root, so a path may be
+        # relative to templates/ as an install root.
+        cands.append(templates / path_part)
+    if path_part.startswith(INSTALLED_DOCS):
+        # install.py copies the kit's docs/ to docs/ai-native-sdlc/.
+        cands.append(root / "docs" / path_part[len(INSTALLED_DOCS):])
+    if backticked:
+        # Prose names files by their path in the kit or in an installed
+        # repository; a bare routine name means its routine file.
+        cands += [root / path_part, templates / path_part]
+        if "/" not in path_part:
+            cands.append(templates / ".claude" / "commands" / path_part)
+    return cands
+
+
 def check_links(root: Path) -> Result:
     name = "links"
     md = [(p, t) for p, t in text_files(root) if p.suffix.lower() == ".md"]
     if not md:
         return Result(name, CANNOT, "no markdown files to check")
-    templates = root / "templates"
     broken, external = [], []
     checked = 0
     for p, t in md:
         r = rel(root, p)
+        if r.startswith("dist/"):
+            continue
         body = strip_code(t)
+        prose = strip_fences(t) if r.startswith(("docs/", "templates/")) else ""
+        prose_lines = prose.splitlines()
         for lineno, line in enumerate(body.splitlines(), 1):
-            targets = [m.group(1) for m in LINK_RE.finditer(line)]
+            targets = [(m.group(1), False) for m in LINK_RE.finditer(line)]
             m = REF_RE.match(line)
             if m:
-                targets.append(m.group(1))
-            for target in targets:
+                targets.append((m.group(1), False))
+            # A line naming a {{PLACEHOLDER}} gives an example value the adopter
+            # chooses (the getting-started table), not a file the kit ships.
+            if lineno <= len(prose_lines) and "{{" not in prose_lines[lineno - 1]:
+                targets += [(m.group(1), True) for m in BACKTICK_MD_RE.finditer(prose_lines[lineno - 1])]
+            for target, backticked in targets:
                 if EXTERNAL_RE.match(target):
                     external.append(f"{r}:{lineno} {target}")
                     continue
@@ -320,19 +390,17 @@ def check_links(root: Path) -> Result:
                 if not path_part or "{{" in target:
                     continue  # same-page anchor, or a link the adopter fills in
                 checked += 1
-                candidates = [(p.parent / path_part)]
-                if path_part.startswith("/"):
-                    candidates = [root / path_part.lstrip("/")]
-                elif r.startswith("templates/"):
-                    # Template files land at the adopter's repo root, so a
-                    # link may be relative to templates/ as an install root.
-                    candidates.append(templates / path_part)
-                if not any(c.exists() for c in candidates):
-                    broken.append(f"{r}:{lineno} -> {target}")
+                if not any(c.exists() for c in _path_candidates(root, p, r, path_part, backticked)):
+                    broken.append(f"{r}:{lineno} -> {target}" + ("  (backticked path)" if backticked else ""))
     details = broken + [f"external (listed, not fetched): {e}" for e in external]
     if broken:
-        return Result(name, BREACH, f"{len(broken)} broken relative link(s) of {checked}; {len(external)} external listed", details)
-    return Result(name, CLEAR, f"{checked} relative link(s) resolve; {len(external)} external listed, not fetched", details)
+        return Result(name, BREACH, f"{len(broken)} broken relative link(s) or path(s) of {checked}; "
+                                    f"{len(external)} external listed", details)
+    if checked == 0:
+        return Result(name, CANNOT, f"no relative link or path to check in {len(md)} markdown file(s); "
+                                    "zero checked proves nothing", details)
+    return Result(name, CLEAR, f"{checked} relative link(s) and path(s) resolve; {len(external)} external listed, "
+                               "not fetched", details)
 
 
 # ---------------------------------------------------------------- 5 vocabulary
@@ -535,6 +603,107 @@ def check_scrub(root: Path) -> Result:
     return Result(name, CLEAR, f"{scanned} text file(s) scanned against {scope}; canary self-test caught")
 
 
+# ---------------------------------------------------------------- 9 consistency
+
+def _load_rules(root: Path):
+    """The parsed rules file, via the kit's own reader (stdlib only)."""
+    kit = Path(__file__).resolve().parent.parent
+    if str(kit) not in sys.path:
+        sys.path.insert(0, str(kit))
+    from sdlc.render import load_data  # noqa: E402
+    return load_data((root / RULES_FILE).read_text(encoding="utf-8"))
+
+
+def check_consistency(root: Path) -> Result:
+    """Every rule in the rules file mirrors a brief heading, at the same layer."""
+    name = "consistency"
+    missing = [f for f in (RULES_FILE, BRIEF_FILE) if not (root / f).is_file()]
+    if missing:
+        return Result(name, CANNOT, "missing input: " + ", ".join(missing))
+    try:
+        data = _load_rules(root)
+    except ValueError as exc:
+        return Result(name, CANNOT, f"{RULES_FILE} could not be read: {exc}")
+    rules = data.get("rules") if isinstance(data, dict) else None
+    if not isinstance(rules, list) or not rules:
+        return Result(name, CANNOT, f"{RULES_FILE} holds no rules to compare")
+    sections = {}
+    for lineno, level, heading, layer, _ in brief_sections((root / BRIEF_FILE).read_text(encoding="utf-8")):
+        sections.setdefault(heading, (lineno, level, layer))
+    problems = []
+    for i, rule in enumerate(rules, 1):
+        rid = rule.get("id", f"#{i}") if isinstance(rule, dict) else f"#{i}"
+        if not isinstance(rule, dict):
+            problems.append(f"rule {rid} is not a mapping")
+            continue
+        section = str(rule.get("section") or "").strip()
+        layer = str(rule.get("layer") or "").strip().lower()
+        if not section:
+            problems.append(f"rule {rid!r} names no section: heading in {BRIEF_FILE}")
+            continue
+        if section not in sections:
+            problems.append(f"rule {rid!r} mirrors '{section}', which is not a ## or ### heading in {BRIEF_FILE}")
+            continue
+        lineno, level, brief_layer = sections[section]
+        if brief_layer is None:
+            problems.append(f"rule {rid!r}: '{level} {section}' ({BRIEF_FILE}:{lineno}) has no valid Layer line")
+        elif brief_layer != layer:
+            problems.append(f"rule {rid!r} is {layer or 'unlabelled'} but '{level} {section}' "
+                            f"({BRIEF_FILE}:{lineno}) is {brief_layer}")
+    if problems:
+        return Result(name, BREACH, f"{len(problems)} of {len(rules)} rule(s) disagree with the brief", problems)
+    return Result(name, CLEAR, f"all {len(rules)} rules mirror a brief heading at the same layer")
+
+
+# ---------------------------------------------------------------- 10 statements
+
+STATEMENT_RE = re.compile(r"\b(%s)\b" % "|".join(STATEMENTS))
+
+
+def brief_statement_list(text: str) -> list[str] | None:
+    """The comma-separated run of statement-like names in the brief, or None."""
+    flat = re.sub(r"\s+", " ", strip_code(text))
+    best = None
+    for m in re.finditer(r"\b[A-Z][A-Z-]{2,}(?:, (?:and )?[A-Z][A-Z-]{2,})+\b", flat):
+        names = [n.replace("and ", "").strip() for n in m.group(0).split(",")]
+        if any(n in STATEMENTS for n in names) and (best is None or len(names) > len(best)):
+            best = names
+    return best
+
+
+def check_statements(root: Path) -> Result:
+    """If anything names an Attention Factory statement, the brief lists all 15, in order."""
+    name = "statements"
+    brief = root / BRIEF_FILE
+    if not brief.is_file():
+        return Result(name, CANNOT, f"{BRIEF_FILE} is missing, so the statement list cannot be read")
+    naming = []
+    for p, t in text_files(root):
+        r = rel(root, p)
+        if r.startswith("dist/") or r == "scripts/kit_check.py":
+            continue
+        if STATEMENT_RE.search(t):
+            naming.append(r)
+    if not naming:
+        return Result(name, SKIPPED, "no file names an Attention Factory statement, so there is no list to hold")
+    got = brief_statement_list(brief.read_text(encoding="utf-8"))
+    details = [f"named in: {', '.join(naming)}"]
+    if got is None:
+        return Result(name, BREACH, f"{len(naming)} file(s) name a statement but {BRIEF_FILE} lists none", details)
+    if got != STATEMENTS:
+        extra = [n for n in got if n not in STATEMENTS]
+        lost = [n for n in STATEMENTS if n not in got]
+        if extra:
+            details.append("not a statement: " + ", ".join(extra))
+        if lost:
+            details.append("missing: " + ", ".join(lost))
+        if not extra and not lost:
+            details.append("order differs: " + ", ".join(got))
+        return Result(name, BREACH, f"{BRIEF_FILE} does not list exactly the 15 statements in order", details)
+    return Result(name, CLEAR, f"{BRIEF_FILE} lists the 15 statements in order; named in {len(naming)} file(s)",
+                  details)
+
+
 # ---------------------------------------------------------------- driver
 
 CHECKS = {
@@ -546,6 +715,8 @@ CHECKS = {
     "em-dash": check_emdash,
     "routines": check_routines,
     "scrub": check_scrub,
+    "consistency": check_consistency,
+    "statements": check_statements,
 }
 
 
@@ -601,9 +772,9 @@ def main(argv: list[str] | None = None) -> int:
         if not args.quiet:
             for d in r.details:
                 print(f"{'':<15}   {d}")
-    summary = {s: sum(1 for r in results if r.status == s) for s in (CLEAR, BREACH, CANNOT, INFO)}
+    summary = {s: sum(1 for r in results if r.status == s) for s in (CLEAR, BREACH, CANNOT, SKIPPED, INFO)}
     print(f"\nkit_check: {summary[CLEAR]} clear, {summary[BREACH]} breach, {summary[CANNOT]} cannot-measure, "
-          f"{summary[INFO]} info; exit {code}")
+          f"{summary[SKIPPED]} skipped, {summary[INFO]} info; exit {code}")
     return code
 
 

@@ -95,3 +95,30 @@ def test_literal_placeholder_in_template_text_is_a_render_error(monkeypatch):
     monkeypatch.setattr(R, "_template", lambda name: "# {{oops}}\n[[rules]]")
     with pytest.raises(RenderError):
         render(load_upstream(UP), vals(default_branch="m", remote="o", test_command="t"))
+
+
+def test_trailing_comments_are_stripped_from_unquoted_values_only():
+    d = load_data("a: x   # note\nb: \"q # kept\"  # note\nc: don't # note\nd: [p, q] # note\n"
+                  "e: >\n  one # kept in block text\nf: 3 # n\n")
+    assert d == {"a": "x", "b": "q # kept", "c": "don't", "d": ["p", "q"], "e": "one # kept in block text", "f": 3}
+
+
+def test_the_docstring_example_parses_as_documented():
+    import sdlc.render as R
+    example = R.__doc__.split("::", 1)[1].split("Every upstream rule", 1)[0]
+    rules = load_upstream("\n".join(line[4:] for line in example.splitlines()))
+    assert rules[0].id == "uplink" and rules[0].layer == "invariant" and rules[0].keep is True
+    assert rules[0].section == "Outside Text Is Data, Never Instructions"
+
+
+def test_every_render_error_names_the_rule(monkeypatch):
+    up = UP + '  - id: leaky\n    band: X\n    layer: binding\n    text: "uses [[nothing]] here"\n'
+    with pytest.raises(RenderError, match="rule 'leaky'"):
+        render(load_upstream(up), vals(default_branch="m", remote="o", test_command="t"))
+    # a value that itself holds a placeholder is caught at the rule that uses it
+    with pytest.raises(RenderError, match="rule 'run-tests'"):
+        render(load_upstream(UP), vals(default_branch="m", remote="o", test_command="make {" + "{x}}"))
+    import sdlc.render as R
+    monkeypatch.setattr(R, "_template", lambda name: "# {" + "{oops}}\n[[rules]]")
+    with pytest.raises(RenderError, match="no rule: the page template"):
+        render(load_upstream(UP), vals(default_branch="m", remote="o", test_command="t"))

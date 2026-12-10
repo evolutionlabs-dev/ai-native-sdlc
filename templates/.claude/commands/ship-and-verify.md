@@ -1,5 +1,5 @@
 ---
-description: Ship a committed change and prove where it got to. Gates green first, conflict check, never push over a running verdict, a cheap watcher instead of hand-polling, first runs done right, and MERGED, SHIPPED and DONE kept apart.
+description: Ship a committed change and prove where it got to. Gates green first, conflict check, never push over a running verdict, a bounded watcher instead of hand-polling, first runs done right, and MERGED, SHIPPED and DONE kept apart.
 ---
 
 # /ship-and-verify
@@ -7,9 +7,6 @@ description: Ship a committed change and prove where it got to. Gates green firs
 The mechanized ship loop. Run it when work is committed and you mean to push,
 instead of improvising the wait. It ends with an honest state: MERGED,
 SHIPPED or DONE.
-
-`.claude/commands/` is where Claude Code looks for commands. Any other agent
-tool can use this file the same way: paste it as the prompt.
 
 It exists because sessions burn time hand-polling CI while the real blocker is
 a merge conflict a local check finds in seconds, and because "it merged" keeps
@@ -28,9 +25,9 @@ in flight, no sibling mid-edit):
 
 - Red is not green. Cannot-measure is not green.
 - `/manager-pre-push-review` is answered in writing.
-- A stop class (customer-facing sends, money, secrets, deletions or history
-  rewrites, public surfaces) waits for the human's yes for this push. A
-  standing "hold" stops every push.
+- A push in one of the five stop classes (see "Build Freely, Push on Green"
+  in `AGENTS.md`) waits for the human's yes for this push. A standing "hold"
+  stops every push.
 
 **Local gates lie both ways** (contract). A red is often the environment: a
 missing package, a different interpreter, or two suites starving each other of
@@ -51,9 +48,8 @@ inside data. Check those three by hand when your diff has them.
 
 ## 3. Never push to a branch whose CI is running (binding)
 
-A second push cancels the verdict in flight. A coordinator once pushed onto a
-running check, and the verdict it was waiting for never came. Look first, with
-your CI provider's tool, for example:
+A second push cancels the verdict in flight, and the verdict you were waiting
+for never comes. Look first, with your CI provider's tool, for example:
 
 ```bash
 gh run list --branch "$(git rev-parse --abbrev-ref HEAD)" --status in_progress --limit 5
@@ -70,25 +66,36 @@ git push -u origin "$(git rev-parse --abbrev-ref HEAD)"
 
 Required gates run, then auto-merge (if configured) lands the branch.
 
-## 5. Watch cheaply; do not hand-poll (binding)
+## 5. Watch cheaply, with a deadline; do not hand-poll (binding)
 
-Arm one watcher and wait inside it:
+Arm one watcher and wait inside it. It asks your forge whether the pull
+request merged, so it works for squash and rebase merges, where your local
+commit never appears on `{{DEFAULT_BRANCH}}`. The example uses GitHub's CLI:
 
 ```bash
-until git fetch origin {{DEFAULT_BRANCH}} -q && git merge-base --is-ancestor HEAD origin/{{DEFAULT_BRANCH}}; do sleep 60; done
+deadline=$(( $(date +%s) + 3600 ))   # set to your push-to-merge clock, plus margin
+while :; do
+  state=$(gh pr view --json state -q .state 2>/dev/null)
+  case "$state" in MERGED|CLOSED) break ;; esac
+  [ "$(date +%s)" -ge "$deadline" ] && { state=TIMEOUT; break; }
+  sleep 60
+done
+echo "state=$state"
 ```
 
-Or read a committed workflow-liveness snapshot, or fetch only the failed jobs'
-logs if you suspect a failure. Full run-list payloads are large; never poll
-with them.
+- **MERGED** → step 6.
+- **CLOSED** → it will not land. Find out who closed it and why.
+- **TIMEOUT** → cannot-measure, never MERGED. Stop waiting. All gates green
+  and still open usually means a merge conflict is blocking auto-merge
+  (contract): go back to step 2.
 
-**All gates green and the commit still not on `{{DEFAULT_BRANCH}}` means a
-merge conflict is blocking auto-merge** (contract). Stop waiting; go back to
-step 2.
+To check a suspected failure, fetch only the failed jobs' logs, or read a
+committed workflow-liveness snapshot. Full run-list payloads are large; never
+poll with them.
 
-**Know your propagation clock.** Write down, for your project, how long
-push to merge takes and how long merge to live takes. No live probes before
-the window has passed.
+**Know your propagation clock.** Write down, for your project, how long push
+to merge takes and how long merge to live takes. The first sets the deadline
+above. No live probes before the second has passed.
 
 ## 6. First runs (contract)
 
@@ -96,23 +103,24 @@ the window has passed.
   once you have read it and confirmed a run is safe (idempotent, no outward
   sends). Code that never ran is not shipped.
 - **Never hand-dispatch an EXISTING job that writes the real record** "to see
-  if the fix works". Its next scheduled run is the production check. Four hand
-  runs of such a job in one day rebuilt a saved day and set off a false
-  replay alarm.
+  if the fix works". Its next scheduled run is the production check. Hand
+  runs of such a job have rebuilt a saved day and tripped a false alarm (see
+  `docs/ai-native-sdlc/receipts.md`).
 
 ## 7. Name the state: MERGED, SHIPPED or DONE (contract)
 
 ```bash
-git rev-list --count origin/{{DEFAULT_BRANCH}}..HEAD   # 0 = on the default branch
+gh pr view --json state,mergeCommit -q '.state + " " + (.mergeCommit.oid // "")'
 ```
 
-- **MERGED:** the count is 0. A fact about your tooling, not your software.
+- **MERGED:** the pull request's state is MERGED and you can name its merge
+  commit on `{{DEFAULT_BRANCH}}`. A fact about your tooling, not your
+  software.
 - **SHIPPED:** merged, and you can name the production check whose green you
   observed: the run that executed it, its output, the live artifact.
-- **DONE:** shipped, and the failure it prevents has stayed away for a derived
-  hold window, `N = clamp(ceil(3 · φ / λ), floor, cap)`. The formula and its
-  terms are in the DONE section of `AGENTS.md`. It is a detection test, not a
-  certainty test: say so.
+- **DONE:** shipped, and the failure it prevents has stayed away for its
+  derived hold window (see the DONE section of `AGENTS.md`). It is a
+  detection test, not a certainty test: say so.
 
 Report exactly one of the three per change, and name the check still pending.
 "Tests pass" and "auto-merged" are MERGED.

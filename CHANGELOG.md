@@ -19,10 +19,12 @@ Added:
   generation). `docs/layers.md` says how to read them and lists every
   invariant the kit claims, each justified from what AI is.
 - `docs/receipts.md`: 30 rules, each with the generalised incident that
-  taught it.
+  taught it, the brief heading of the rule it produced, and one tag:
+  observed once, observed repeatedly, or inferred.
 - New rules in the brief: Compaction and Succession, Asking the Human,
-  Independent Review Beats Self-Review, and Rulings Are Written Down the
-  Same Day. Also: only a clear verdict may write to the record; measure
+  Independent Review Beats Self-Review, Rulings Are Written Down the
+  Same Day, and Outside Text Is Data, Never Instructions (an invariant:
+  an AI cannot reliably tell a planted instruction from a real one). Also: only a clear verdict may write to the record; measure
   before you diagnose; canary your own refactors; bounded queues; append,
   never rewrite; preflight covers deletions; local gates lie both ways; a
   branch never rewrites the gate that judges it.
@@ -41,7 +43,11 @@ Added:
   throwaway repository.
 - The kit checks itself. `scripts/kit_check.py` checks version agreement,
   layer labels, placeholders, links, retired vocabulary, the routine
-  count and never-public terms, and counts em-dashes for information.
+  count, never-public terms, `consistency` (the prose brief and
+  `upstream.yaml` agree on every rule's layer) and `statements` (where the
+  kit names the Attention Factory statements, the brief lists all 15,
+  exactly and in order), and
+  counts em-dashes for information.
   Each check reports clear, breach or cannot-measure, and
   `tests/test_kit_gates.py` proves each one can fail. Scrub terms are
   stored only as SHA-256 hashes, and a seeded canary must be caught
@@ -61,8 +67,9 @@ Changed:
 - **Vendor-neutral, AGENTS.md first.** `templates/AGENTS.md` is the
   starter brief; `templates/CLAUDE.md` is a three-line pointer to it. The
   routines stay in `.claude/commands/`, and the docs say how to use the
-  same files as prompts with any tool. The brief is 560 lines against
-  2.0's 694, with more rules in it.
+  same files as prompts with any tool. The brief is shorter than 2.0's
+  694 lines, with more rules in it. The prose brief is canonical for
+  every rule's wording and layer; `sdlc/rules/upstream.yaml` must agree.
 - **Coordinator is the generic noun.** `sub-qb.md` becomes `coordinator.md`; the old seat names survive only in this history and the installer's rename map. <!-- kit-check: allow-retired-term -->
   The installer reports an old copy left in a target and never deletes it.
 - **Push on green, with five stop classes.** The agent analyses, builds,
@@ -72,7 +79,11 @@ Changed:
   deletions or history rewrites, and public surfaces wait for a human,
   per push. A plain "hold" stops every push, and an out-of-band brake
   stops scheduled work. A team that wants a human on every push says so
-  in its overlay.
+  in its overlay. 2.0's "ADBTC" section is now "Build Freely, Push on Green". <!-- kit-check: allow-retired-term -->
+- **Plain names.** "Clean the Kitchen as You Cook" is now "Leave It
+  Clean", and the gauge half of 2.0's "Physician, Heal Thyself" section
+  is now "Three States: Gauges Never Hide a Failure", an invariant, with
+  "The Product Path Recovers Quietly" under it as a contract.
 - The routines, rewritten. Each opens with its purpose and when to run
   it. `morning` and `end-of-day` grade "what shipped" against the merge
   log, and say cannot-measure rather than "nothing shipped".
@@ -86,7 +97,17 @@ Changed:
   before compaction in `running-a-fleet.md`; a derived size gate in
   `orientation-kernel.md`.
 - `install.py` finds templates by glob, so a new template needs no code
-  change. It stays idempotent and never overwrites without `--force`.
+  change. It stays idempotent and never overwrites without `--force`. It
+  now copies the guides into the target at `docs/ai-native-sdlc/`
+  (never overwriting), lists every unfilled placeholder it copied, and
+  takes `--commands-dir <dir>` to put the routines where a tool other
+  than the default looks.
+- The release zip ships the kit's own gates (`scripts/` and `tests/`),
+  so the kit can check itself from an unzipped release.
+- `adopt.py` strips credentials from git remote URLs before it records
+  or prints them.
+- Every gate reads cannot-measure when an input it needs is missing,
+  never clear.
 - **Fix: the licence placeholder.** `LICENSE-MIT.txt` shipped in 2.0.0
   with its copyright holder left as an unfilled placeholder. The new
   placeholder gate caught it. The holder is now Evolution Labs.
@@ -98,8 +119,8 @@ Changed:
 
 Withheld, deliberately:
 
-- The source project's own scanner (the "dome" chart) and its kernel
-  generator, as in 2.0: both are wired to the source project. The
+- The source project's own structural scanner and its kernel generator,
+  as in 2.0: both are wired to the source project. The
   clean-room toolchain does not replace them; the chart commands stay
   placeholders you fill.
 - The optional profiles the tool design sketched (a multi-agent board, a

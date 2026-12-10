@@ -76,15 +76,74 @@ def infer_root(target: Path) -> Value:
     return Value("project_root", None, reason=f"{target} is not a directory")
 
 
+_SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)(.*)$", re.S)
+_SCP_RE = re.compile(r"^([^/@:]+(?::[^/@]*)?@)?([^/:]+):(?!//)(.*)$", re.S)
+_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def clean_remote(url: str, name: str = "origin") -> tuple[str, str]:
+    """Return (safe value, note). Never returns a credential, query or local path.
+
+    * ``https://user:TOKEN@host/x.git?a=b#c`` -> ``https://host/x.git``: userinfo,
+      query and fragment are removed for every scheme except a bare ``ssh://user@``,
+      where only a password is removed.
+    * ``user:secret@host:x.git`` (scp style) keeps a plain ``user@`` and drops one
+      with a password.
+    * a local path or ``file://`` URL becomes the remote's name, because a path on
+      one machine means nothing in a committed file and may name its owner.
+    """
+    url = url.strip()
+    notes = []
+    m = _SCHEME_RE.match(url)
+    if m:
+        scheme, netloc, rest = m.group(1), m.group(2), m.group(3)
+        if scheme.lower() == "file":
+            return name, "a local file URL, so only the remote's name is kept"
+        if "@" in netloc:
+            user, host = netloc.rsplit("@", 1)
+            if scheme.lower() in ("ssh", "git+ssh", "ssh+git") and ":" not in user and user:
+                netloc = f"{user}@{host}"
+            else:
+                netloc = host
+                notes.append("credentials removed")
+        cut = len(rest)
+        for ch in "?#":
+            i = rest.find(ch)
+            if i != -1:
+                cut = min(cut, i)
+        if cut < len(rest):
+            notes.append("query or fragment removed")
+        return f"{scheme}://{netloc}{rest[:cut]}", "; ".join(notes)
+    if url.startswith(("/", "~", ".", "\\")) or _DRIVE_RE.match(url):
+        return name, "a local path, so only the remote's name is kept"
+    m = _SCP_RE.match(url)
+    if m:
+        user, host, path = m.group(1) or "", m.group(2), m.group(3)
+        if ":" in user:
+            user = ""
+            notes.append("credentials removed")
+        for ch in "?#":
+            if ch in path:
+                path = path.split(ch, 1)[0]
+                notes.append("query or fragment removed")
+        return f"{user}{host}:{path}", "; ".join(notes)
+    return name, "not a URL git can name a host in, so only the remote's name is kept"
+
+
+def _remote_value(url: str, name: str, source: str) -> Value:
+    value, note = clean_remote(url, name)
+    return Value("remote", value, f"{source} ({note})" if note else source)
+
+
 def infer_remote(root: Path) -> Value:
     url = _git(root, "remote", "get-url", "origin")
     if url:
-        return Value("remote", url, "from git remote get-url origin")
+        return _remote_value(url, "origin", "from git remote get-url origin")
     names = (_git(root, "remote") or "").split()
     if names:
         url = _git(root, "remote", "get-url", names[0])
         if url:
-            return Value("remote", url, f"from git remote get-url {names[0]} (no origin)")
+            return _remote_value(url, names[0], f"from git remote get-url {names[0]} (no origin)")
     if _git(root, "rev-parse", "--git-dir") is None:
         return Value("remote", None, reason="not a git repository")
     return Value("remote", None, reason="git remote lists no remotes")
@@ -132,7 +191,7 @@ def infer_name(root: Path, remote: Value) -> Value:
     m = re.search(r"^module\s+(\S+)", _read(root / "go.mod"), re.M)
     if m:
         return Value("project_name", m.group(1).rstrip("/").rsplit("/", 1)[-1], "from go.mod")
-    if remote.is_set:
+    if remote.is_set and ("/" in remote.value or ":" in remote.value):  # a URL, not a bare remote name
         base = re.sub(r"\.git$", "", remote.value.rstrip("/")).rsplit("/", 1)[-1].rsplit(":", 1)[-1]
         if base:
             return Value("project_name", base, "from the remote URL")

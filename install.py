@@ -1,19 +1,34 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""install.py: copy the kit's prose templates into a target repository.
+"""install.py: copy the kit's prose templates and guides into a target repository.
 
-    python3 install.py <target-repo>           # idempotent
-    python3 install.py <target-repo> --force   # overwrite files that differ
-    ./install.sh <target-repo>                 # the same, shell wrapper
+    python3 install.py <target-repo>                       # idempotent
+    python3 install.py <target-repo> --commands-dir <dir>  # routines elsewhere
+    python3 install.py <target-repo> --force               # overwrite files that differ
+    ./install.sh <target-repo>                             # the same, shell wrapper
 
-What it copies, found by glob so new templates need no code change:
+What it copies, found by glob so new files need no code change:
   templates/*.md                   -> <target>/  (AGENTS.md, CLAUDE.md, ...)
-  templates/.claude/commands/*.md  -> <target>/.claude/commands/
+  templates/.claude/commands/*.md  -> <target>/<commands-dir>/
+                                      (default .claude/commands, where Claude
+                                      Code looks; pass --commands-dir for the
+                                      folder another tool reads prompts from)
+  docs/*.md                        -> <target>/docs/ai-native-sdlc/
+                                      (the guides the installed files cite)
 
-It reads only the templates/ folder beside this file and makes no network
-call. Re-running with no changes writes nothing and says so. A file that is
-byte-identical is reported unchanged. A file that differs (you customised it)
-is left alone and reported, unless --force is given. It never deletes.
+It reads only the templates/ and docs/ folders beside this file and makes
+no network call. Re-running with no changes writes nothing and says so. A
+file that is byte-identical is reported unchanged. A file that differs (you
+customised it) is left alone and reported, unless --force is given. It never
+deletes.
+
+After installing, it lists every distinct {{PLACEHOLDER}} still unfilled in
+the installed templates, with a pointer to the table that explains each one
+in docs/ai-native-sdlc/getting-started.md.
+
+Exit: 0 installed (or nothing to do); 1 the target is not a directory or
+--commands-dir leaves the target; 2 the kit is incomplete (no templates/ or
+no docs/), so nothing was installed.
 
 This is the prose path. For the tool path (infer the repo, render a one-page
 AGENTS.md from rules as data, and grade it with the doctor), see adopt.py and
@@ -23,14 +38,20 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import re
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / "templates"
+DOCS = HERE / "docs"
+DEFAULT_COMMANDS_DIR = ".claude/commands"
+DOCS_DEST = "docs/ai-native-sdlc"
+GUIDE = DOCS_DEST + "/getting-started.md"
 SKIP_NAMES = {"README.md"}  # notes about the templates, not templates
 # Routines the kit renamed. Old copies in a target are reported, never deleted.
-RENAMED = {".claude/commands/sub-qb.md": ".claude/commands/coordinator.md"}  # kit-check: allow-retired-term
+RENAMED = {"sub-qb.md": "coordinator.md"}  # kit-check: allow-retired-term
+PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 
 
 def template_files(templates: Path = TEMPLATES) -> list[Path]:
@@ -44,40 +65,100 @@ def template_files(templates: Path = TEMPLATES) -> list[Path]:
     return out
 
 
-def install(target: Path, force: bool = False, templates: Path = TEMPLATES) -> dict:
-    """Copy template files into target.
+def doc_files(docs: Path = DOCS) -> list[Path]:
+    """Every guide to copy, sorted. [] when docs/ is absent."""
+    if not docs.is_dir():
+        return []
+    return sorted(p for p in docs.glob("*.md") if p.is_file())
 
-    Returns {'written', 'unchanged', 'kept', 'renamed'} (paths relative to
-    templates/), plus 'note' when there is nothing to install.
+
+def _commands_dir(value: str) -> str | None:
+    """A relative POSIX path inside the target, or None when it would leave it."""
+    p = PurePosixPath(value.replace("\\", "/"))
+    if p.is_absolute() or ".." in p.parts or re.match(r"^[A-Za-z]:", value):
+        return None
+    s = str(p)
+    return "" if s == "." else s
+
+
+def plan(templates: Path, docs: Path, commands_dir: str) -> list[tuple[Path, str, str]]:
+    """(source, destination relative to the target, kind) for every file."""
+    out = []
+    commands = templates / ".claude" / "commands"
+    for src in template_files(templates):
+        if src.parent == commands:
+            dest = str(PurePosixPath(commands_dir) / src.name) if commands_dir else src.name
+        else:
+            dest = src.relative_to(templates).as_posix()
+        out.append((src, dest, "template"))
+    for src in doc_files(docs):
+        out.append((src, f"{DOCS_DEST}/{src.name}", "guide"))
+    return out
+
+
+def unfilled(target: Path, rels: list[str]) -> dict[str, list[str]]:
+    """Placeholder name -> installed files that still hold it."""
+    found: dict[str, list[str]] = {}
+    for rel in rels:
+        p = target / rel
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for name in sorted(set(PLACEHOLDER_RE.findall(text))):
+            found.setdefault(name, []).append(rel)
+    return dict(sorted(found.items()))
+
+
+def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs: Path = DOCS,
+            commands_dir: str = DEFAULT_COMMANDS_DIR) -> dict:
+    """Copy templates and guides into target.
+
+    Returns {'written', 'unchanged', 'kept', 'renamed', 'unfilled'} (paths
+    relative to the target), plus 'note' and 'code' when nothing was installed.
     """
-    result = {"written": [], "unchanged": [], "kept": [], "renamed": []}
-    files = template_files(templates)
-    if not files:
-        result["note"] = f"no templates found under {templates}; nothing to install"
+    result = {"written": [], "unchanged": [], "kept": [], "renamed": [], "unfilled": {}}
+    missing = []
+    if not template_files(templates):
+        missing.append(f"no templates found under {templates}")
+    if not doc_files(docs):
+        missing.append(f"no guides found under {docs}")
+    if missing:
+        result.update(note="; ".join(missing) + "; the kit is incomplete, so nothing was installed", code=2)
         return result
     target = Path(target)
     if not target.is_dir():
-        result["note"] = f"{target} is not a directory; nothing installed"
+        result.update(note=f"{target} is not a directory; nothing installed", code=1)
         return result
-    for src in files:
-        rel = src.relative_to(templates)
+    cdir = _commands_dir(commands_dir)
+    if cdir is None:
+        result.update(note=f"--commands-dir {commands_dir} must be a relative path inside the target; "
+                           "nothing installed", code=1)
+        return result
+    files = plan(templates, docs, cdir)
+    for src, rel, _kind in files:
         dest = target / rel
         if dest.exists():
             if dest.is_file() and filecmp.cmp(src, dest, shallow=False):
-                result["unchanged"].append(str(rel))
+                result["unchanged"].append(rel)
                 continue
-            if not force:
-                result["kept"].append(str(rel))
+            if not force or not dest.is_file():
+                result["kept"].append(rel)
                 continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".sdlc-tmp")
         shutil.copyfile(src, tmp)
         tmp.replace(dest)  # whole file or nothing
-        result["written"].append(str(rel))
-    shipped = {str(p.relative_to(templates)) for p in files}
+        result["written"].append(rel)
+    shipped = {PurePosixPath(rel).name for _, rel, kind in files if kind == "template"}
     for old, new in RENAMED.items():
-        if (target / old).exists() and new in shipped:
-            result["renamed"].append((old, new))
+        old_rel = str(PurePosixPath(cdir) / old) if cdir else old
+        new_rel = str(PurePosixPath(cdir) / new) if cdir else new
+        if (target / old_rel).exists() and new in shipped:
+            result["renamed"].append((old_rel, new_rel))
+    installed = [rel for _, rel, kind in files if kind == "template"
+                 and rel in set(result["written"]) | set(result["unchanged"])]
+    result["unfilled"] = unfilled(target, installed)
     return result
 
 
@@ -86,13 +167,15 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="install.py", description=first, epilog=rest,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", type=Path, help="path to the repository to install into")
-    ap.add_argument("--force", action="store_true", help="overwrite existing files that differ from the template")
+    ap.add_argument("--force", action="store_true", help="overwrite existing files that differ from the kit's")
+    ap.add_argument("--commands-dir", default=DEFAULT_COMMANDS_DIR, metavar="DIR",
+                    help=f"where the routines go, relative to the target (default: {DEFAULT_COMMANDS_DIR})")
     args = ap.parse_args(argv)
 
-    r = install(args.target, force=args.force)
+    r = install(args.target, force=args.force, commands_dir=args.commands_dir)
     if "note" in r:
         print(f"install: {r['note']}")
-        return 1 if "not a directory" in r["note"] else 0
+        return r["code"]
     for w in r["written"]:
         print(f"  wrote      {w}")
     for s in r["unchanged"]:
@@ -103,6 +186,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  note       {old} is now {new}; the old file was left in place")
     print(f"install: {len(r['written'])} written, {len(r['unchanged'])} unchanged, "
           f"{len(r['kept'])} kept (differs, no --force)")
+    if r["unfilled"]:
+        print(f"\n{len(r['unfilled'])} placeholders to fill (each is explained in the table in {GUIDE}):")
+        width = max(len(n) for n in r["unfilled"]) + 4
+        for name, where in r["unfilled"].items():
+            print(f"  {{{{{name}}}}}".ljust(width + 2) + "  " + ", ".join(where))
+    else:
+        print("\nno unfilled placeholders in the installed templates.")
     return 0
 
 

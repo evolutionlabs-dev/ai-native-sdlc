@@ -1,19 +1,25 @@
 # SPDX-License-Identifier: MIT
-"""Grade an adoption. One screen; every check reads one of four words.
+"""Grade an adoption. One screen; every check reads clear, breach or
+cannot-measure. A check that does not apply here reads skipped: it is
+reported with its reason and never counted as clear.
 
 Checks:
   edition       the files adopt.py wrote still match their recorded digests
-                (a mismatch is drift, and the cause is named)
+                (a mismatch is drift, and the cause is named; a record that
+                lists no files is cannot-measure)
   boot_size     boot-file bytes against the ratchet floor
   rule_anchors  every rendered rule is still on the page, keep rules first
   proposed      no .sdlc-proposed file is waiting for a person to merge
   ratchet:*     every other ratchet class (shrink free, growth red)
-  tests         a test command was found (skipped, never blocked, when none)
+  tests         a test command was found (none is cannot-measure: the gate
+                has nothing to run). ``sdlc gate`` runs it; the doctor does not.
   push_gate     whether a pre-push hook or CI step runs the gate
-                (reported, never counted by the gate it describes)
+                (reported, never counted by the gate it describes). When
+                nothing runs it, a clear verdict reads
+                "clear (not enforced: no hook or CI calls this gate)".
 
 Usage:  python3 -m sdlc.doctor <target> [--json]
-Exit:   the gate's code: 0 pass, 1 breach, 2 cannot-measure.
+Exit:   the gate's code: 0 clear, 1 breach, 2 cannot-measure.
 """
 from __future__ import annotations
 
@@ -23,7 +29,7 @@ import sys
 from pathlib import Path
 
 from . import boot_cost, edition, ratchet
-from .gate import BREACH, CANNOT, CLEAR, SKIPPED, Reading, verdict
+from .gate import BREACH, CANNOT, CLEAR, SKIPPED, Reading, verdict, verdict_line
 from .infer import infer
 from .render import anchors_in
 
@@ -63,6 +69,9 @@ def _edition_check(root: Path, rec: dict | None, problem: str) -> Reading:
         elif edition.sha256(p.read_bytes()) != digest:
             drift.append(f"{rel} changed since adopt wrote it (a hand edit?)")
     ed = rec.get("kit", {}).get("edition", "unknown")
+    if not rec.get("files"):
+        return Reading("edition", CANNOT, f"edition {ed}; the record lists no files, so nothing can be compared",
+                       "re-run adopt.py so it records what it wrote", {"edition": ed})
     if drift:
         return Reading("edition", BREACH, "; ".join(drift),
                        "move the change into .sdlc/overlay.yaml and re-run adopt.py", {"edition": ed})
@@ -95,6 +104,8 @@ def _anchor_check(root: Path, rec: dict | None, problem: str) -> Reading:
 
 
 def _proposed_check(root: Path) -> Reading:
+    if not root.is_dir():
+        return Reading("proposed", CANNOT, f"{root} is not a directory, so no proposed file can be looked for")
     waiting = sorted(str(p.relative_to(root)) for p in root.glob("*.sdlc-proposed"))
     if waiting:
         return Reading("proposed", BREACH, f"waiting for a person: {', '.join(waiting)}",
@@ -105,8 +116,9 @@ def _proposed_check(root: Path) -> Reading:
 def _tests_check(values: dict) -> Reading:
     v = values["test_command"]
     if v.is_set:
-        return Reading("tests", CLEAR, f"`{v.value}` ({v.source})")
-    return Reading("tests", SKIPPED, v.reason, "add tests when you have them; adopt.py will find them")
+        return Reading("tests", CLEAR, f"`{v.value}` found ({v.source}); the gate runs it")
+    return Reading("tests", CANNOT, f"no test command, so the push gate cannot measure: {v.reason}",
+                   "add a test runner, or pass --test-command to python3 -m sdlc.gate")
 
 
 def _hooks_dir(root: Path) -> Path | None:
@@ -183,10 +195,11 @@ def main(argv: list[str] | None = None) -> int:
     readings = run(args[0] if args else ".")
     state, code, _ = verdict(readings)
     if as_json:
-        print(json.dumps({"verdict": state, "readings": [r.as_dict() for r in readings]}, indent=2))
+        print(json.dumps({"verdict": state, "verdict_line": verdict_line(readings),
+                          "readings": [r.as_dict() for r in readings]}, indent=2))
     else:
         print(format_screen(readings))
-        print(f"verdict: {state}")
+        print(f"verdict: {verdict_line(readings)}")
     return code
 
 

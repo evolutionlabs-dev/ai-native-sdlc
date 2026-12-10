@@ -12,6 +12,8 @@ ever observed and the version token of the detector that took it.
     detector could not read              cannot-measure, naming the pass
     count 0 with nothing scanned         cannot-measure (zero with no evidence)
     class not in the baseline            cannot-measure until update() seeds it
+    baseline unreadable or wrong schema  cannot-measure; --update refuses and
+                                         never re-seeds over a file it cannot read
 
 Growth is allowed only by ``acknowledge()``, which raises the floor and keeps
 the reason beside it, so every raise is visible in the file.
@@ -171,6 +173,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"acknowledged {a.ack} at {c.value}")
         return 0
     if a.update:
+        if baseline is None and path.exists():
+            print(f"cannot-measure: {problem}. --update refuses to re-seed over a file it cannot read; "
+                  f"fix or move {BASELINE_REL} by hand, then run --update again.")
+            return 2
         new, notes = update(baseline, counts)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(dumps(new), encoding="utf-8")

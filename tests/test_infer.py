@@ -64,3 +64,38 @@ def test_not_a_git_repo(tmp_path):
     v = infer(d)
     assert v["default_branch"].value is None and "not a git repository" in v["default_branch"].reason
     assert v["project_root"].is_set
+
+
+def test_remote_urls_lose_credentials_queries_and_local_paths():
+    from sdlc.infer import clean_remote
+    cases = {
+        "https://user:TOKEN@host/x.git": "https://host/x.git",
+        "https://TOKEN@github.com/a/b.git?x=1#frag": "https://github.com/a/b.git",
+        "http://host/x.git?token=SECRET": "http://host/x.git",
+        "ssh://git@host/x.git": "ssh://git@host/x.git",
+        "ssh://git:TOKEN@host/x.git": "ssh://host/x.git",
+        "git@github.com:a/b.git": "git@github.com:a/b.git",
+        "me:TOKEN@host:a/b.git": "host:a/b.git",
+        "/home/someone/repo.git": "origin",
+        "file:///srv/repo.git": "origin",
+        "../sibling": "origin",
+    }
+    for url, want in cases.items():
+        got, note = clean_remote(url)
+        assert got == want, (url, got)
+        assert "TOKEN" not in got and "SECRET" not in got
+
+
+def test_a_token_remote_is_inferred_clean(tmp_path):
+    r = make_repo(tmp_path / "t", {"a.txt": "a"}, remote="https://user:TOKEN@host/x.git")
+    v = infer(r)
+    assert v["remote"].value == "https://host/x.git" and "credentials removed" in v["remote"].source
+    assert v["project_name"].value == "x"
+
+
+def test_a_local_path_remote_is_kept_by_name_only(tmp_path):
+    other = make_repo(tmp_path / "other", {"a.txt": "a"}, remote=None)
+    r = make_repo(tmp_path / "local", {"a.txt": "a"}, remote=str(other))
+    v = infer(r)
+    assert v["remote"].value == "origin" and str(tmp_path) not in v["remote"].value
+    assert v["project_name"].value == "local"  # never named after the remote's bare name

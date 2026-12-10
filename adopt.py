@@ -4,7 +4,9 @@
 
 1. Infers the default branch, remote, project name and root, test runner and
    CI provider from the target itself. Anything not found is unset, and each
-   step that needs it reads "skipped" with the reason.
+   step that needs it reads "skipped" with the reason. A remote URL is stored
+   without credentials, query or fragment; a local-path remote is stored by
+   its name only.
 2. Renders AGENTS.md from the kit's rules (sdlc/rules/upstream.yaml) plus the
    target's overlay (.sdlc/overlay.yaml). Keep rules, the uplink rule first,
    cannot be removed by an overlay.
@@ -12,10 +14,14 @@
    --yes (or a yes at an interactive prompt). It never overwrites a file it
    did not write: an existing AGENTS.md or CLAUDE.md gets a .sdlc-proposed
    sibling instead. It never deletes and makes no network call.
-4. Writes .sdlc/edition.json (what was rendered, from what) and seeds
-   .sdlc/ratchet.json (the boot-size floor), then runs the doctor.
+4. Writes .sdlc/edition.json (what was rendered, from what; never an
+   absolute path) and seeds .sdlc/ratchet.json (the boot-size floor), then
+   runs the doctor. The floor is never seeded while an .sdlc-proposed boot
+   file waits for a person, because the page it would measure is not final.
 
-Exit: 0 done or nothing to do, 1 refused (bad rules or overlay), 2 cannot-measure.
+Exit: after writing, or when nothing needs writing, the doctor's verdict
+(0 clear, 1 breach, 2 cannot-measure). A dry run exits 0 and measures
+nothing. Refused (bad rules or overlay): 1. No rules or no target: 2.
 Standard library only; Python 3.9 or newer.
 """
 from __future__ import annotations
@@ -30,7 +36,7 @@ KIT = Path(__file__).resolve().parent
 sys.path.insert(0, str(KIT))
 
 from sdlc import doctor, edition, ratchet  # noqa: E402
-from sdlc.gate import verdict  # noqa: E402
+from sdlc.gate import verdict, verdict_line  # noqa: E402
 from sdlc.infer import infer  # noqa: E402
 from sdlc.labels import commands as label_commands  # noqa: E402
 from sdlc.render import (GENERATED_MARKER, RULES_DIR, TEMPLATE_DIR, OverlayRefused,  # noqa: E402
@@ -109,7 +115,9 @@ def plan(target: Path, rules_path: Path):
     changes.append(claude)
 
     if ov_bytes is None:
-        starter = (TEMPLATE_DIR / "overlay.yaml").read_text(encoding="utf-8")
+        name = values["project_name"]
+        project = " ".join(str(name.value).split()) if name.is_set else root.name
+        starter = (TEMPLATE_DIR / "overlay.yaml").read_text(encoding="utf-8").replace("[[project]]", project)
         load_overlay(starter)  # the starter must parse as an empty overlay
         changes.append(Change(OVERLAY_REL, None, starter, "create"))
         ov_bytes = starter.encode("utf-8")  # the record describes the tree as it will be
@@ -118,12 +126,21 @@ def plan(target: Path, rules_path: Path):
     final = {}
     for name, ch in (("AGENTS.md", agents), ("CLAUDE.md", claude)):
         final[name] = ch.new if ch.path == name else _read(root / name)
+    waiting = sorted({ch.path for ch in changes if ch.path.endswith(".sdlc-proposed")}
+                     | {f"{n}.sdlc-proposed" for n in ("AGENTS.md", "CLAUDE.md")
+                        if (root / f"{n}.sdlc-proposed").exists()})
     base_path = root / ratchet.BASELINE_REL
     old_base, bproblem = ratchet.load(base_path)
     if old_base is None and base_path.exists():
         skipped.append({"step": "ratchet", "reason": f"left as is: {bproblem}"})
     else:
-        new_base, _notes = ratchet.update(old_base, doctor.ratchet_counts(root, final))
+        counts = doctor.ratchet_counts(root, final)
+        if waiting:
+            counts.pop("boot_bytes", None)
+            skipped.append({"step": "ratchet boot_bytes", "reason": (
+                f"not seeded or tightened while {', '.join(waiting)} waits for a person; "
+                "merge it, then re-run adopt.py")})
+        new_base, _notes = ratchet.update(old_base, counts)
         old_text = _read(base_path)
         new_text = ratchet.dumps(new_base)
         changes.append(Change(ratchet.BASELINE_REL, old_text, new_text,
@@ -131,7 +148,7 @@ def plan(target: Path, rules_path: Path):
 
     cmds, why = label_commands(values["remote"].value)
     skipped.append({"step": "labels", "reason": why or (
-        f"adopt never calls the issue tracker; `python3 -m sdlc.labels {root}` prints {len(cmds)} commands")})
+        f"adopt never calls the issue tracker; `python3 -m sdlc.labels .` prints {len(cmds)} commands")})
 
     files = {}
     for ch in changes:
@@ -142,7 +159,7 @@ def plan(target: Path, rules_path: Path):
     proposed = [ch.path for ch in changes if ch.path.endswith(".sdlc-proposed")]
     rec = edition.build(kit=edition.kit_identity(KIT), upstream_bytes=up_bytes, overlay_bytes=ov_bytes,
                         rule_ids=rendered.rule_ids, keep_ids=rendered.keep_ids, anchors=rendered.anchors,
-                        inferred=values, files=files, proposed=proposed, skipped=skipped)
+                        inferred=values, files=files, proposed=proposed, skipped=skipped, root=root)
     rec_old_text = _read(root / edition.EDITION_REL)
     rec_text = edition.dumps(rec)
     changes.append(Change(edition.EDITION_REL, rec_old_text, rec_text,
@@ -206,8 +223,8 @@ def main(argv: list[str] | None = None) -> int:
     print("\ndoctor:")
     readings = doctor.run(p["root"])
     print(doctor.format_screen(readings))
-    print(f"verdict: {verdict(readings)[0]}")
-    return 0
+    print(f"verdict: {verdict_line(readings)}")
+    return verdict(readings)[1]
 
 
 if __name__ == "__main__":

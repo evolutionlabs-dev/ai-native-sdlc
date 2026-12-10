@@ -28,19 +28,16 @@ dashboard. File size alone reads green through a tripling of the fleet.
 
 ## Boot cost is a gauge, not a target
 
-**Layer:** invariant
+**Layer:** contract (its premise is an invariant: Goodhart's law)
 
 **Measure per audience.** A builder lane, a recon lane, another agent
 tool and a human reading cold do not load the same payload. One global
 number hides where to cut.
 
-**Never let one counter wear another's label.** A character estimate
-(characters divided by four) is always available. A real tokenizer is
-more accurate and often unreachable from a sandbox, and many libraries
-then fall back to the estimate silently, under the accurate counter's
-name. Compare the label you asked for with the one you got. If they
-differ, report `cannot-measure`, name the step that failed, and show the
-estimate beside it under its own label. Never 0, never a silent swap.
+**Never let one counter wear another's label.** Every count names the
+counter that made it. If the counter you got is not the one you asked
+for, report `cannot-measure`, name the step that failed, and show the
+other count beside it under its own label. Never 0, never a silent swap.
 
 **The number informs; it does not decide.** A payload that is small
 because it dropped a load-bearing rule is worse than a large one that
@@ -53,9 +50,20 @@ the clauses that said what they meant, and the gauge read green. The fix
 was to restore every clause. **When the law and the bar collide, restore
 the law.**
 
+### Today's counters
+
+**Layer:** binding
+
+Two counters exist today. A character estimate (characters divided by
+four) is always available. A real tokenizer is more accurate and often
+unreachable from a sandbox, and many libraries then fall back to the
+estimate silently, under the accurate counter's name. So check which
+counter actually ran before you print its label. Swap either tool
+freely; the labelling rule above stays.
+
 ## The size gate is derived, not typed
 
-**Layer:** invariant (a corollary of Goodhart's law)
+**Layer:** contract (its premise is an invariant: Goodhart's law)
 
 The incident above had a deeper cause: the bar was a number someone had
 typed. A typed bar invites the move that makes red go green: trim the
@@ -85,15 +93,15 @@ into the brief you already have, and generates each audience's view from
 it. Per rule:
 
 ```yaml
-- id: sync-before-you-start          # stable slug, never renamed
+- id: one-branch-per-agent           # stable slug, never renamed
   band: "Branches and the shared tree"
-  anchor: "Working Alongside Other Agents"  # an exact heading in the brief
-  keep:                              # verbatim substrings under that heading
-    - "Fetch and merge the default branch before you start work."
-  record: "docs/incidents/late-merge-pain.md"  # one hop to the reasoning
-  gate: "tools/check_branch_freshness"         # the mechanical check, or none
+  anchor: "Many Agents, One Tree"     # an exact heading in AGENTS.md
+  keep:                               # verbatim substrings under that heading
+    - "One uniquely named branch per agent."
+  record: "docs/decisions/branch-per-agent.md"  # one hop to the reasoning
+  gate: "tools/check_branch_names"              # the mechanical check, or none
   audiences: [coordinator, builder-lane, other-tool, human]
-  covers: [standing-order/sync-first]          # the live orders it carries
+  covers: [standing-order/branch-per-agent]     # the live orders it carries
 ```
 
 **The generator emits the raw slice.** It finds each `keep` under its

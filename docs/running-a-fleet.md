@@ -32,27 +32,27 @@ pricing models change; it is a fact about today's systems, not about AI.
 
 **Layer:** capability (re-measure each model generation)
 
-Ask of each seat: what does a wrong call here cost? Three seats, three
-answers.
+Ask of each seat: what does a wrong call here cost? Two kinds of seat,
+and the answer sets the tier.
 
-**The top thread** faces the human: decisions, approvals, the sentences
-a person will act on. A wrong call costs trust and the human's time. It
-runs the strongest model available, however little text it writes.
+**The coordinator** holds the human dialogue: decisions, approvals, the
+sentences a person will act on. It also plans a batch, spawns lanes,
+verifies what comes back, admits work through the merge step and writes
+the digest. A wrong call costs trust, the human's time, or a bad commit.
+It runs the strongest model available, however little text it writes.
 
-**The coordinator** plans a batch, spawns lanes, verifies what comes
-back, admits work through the merge step and writes the digest that goes
-up. A wrong call shows up in what gets committed. It runs a strong
-model, not necessarily the top one.
-
-**The lanes** read, search, edit and run tests. A wrong search costs a
-re-run. A lane that misreads a file costs one verification cycle above
-it, which is the coordinator's job anyway. Lanes run the cheapest model
-that can hold the task, and there are many of them, so their unit cost
-matters most.
+**The lanes** read, search, edit and run tests. Lanes never talk to the
+human; they report to the coordinator, which decides what goes up. Size
+each lane by the cost of its own wrong call. A pure read, whose answer
+is a list, runs the cheapest model. A recon read that judges what is
+true runs a middle tier. Anything that edits runs the strongest tier,
+because a wrong edit lands in the coordinator's commit. There are many
+lanes, so their unit cost matters most.
 
 This is an insurance rule, not a thrift rule. A fleet with one tier in
 every seat overpays for searches or underpays for the sentence a human
-will trust. The per-lane table is in `../templates/.claude/commands/lane.md`.
+will trust. The per-lane table is in the `lane` routine
+(`.claude/commands/lane.md`).
 
 ## A fresh seat before compaction, not after
 
@@ -68,7 +68,7 @@ after. The outgoing seat writes a hand-off on the record, the successor
 reads in from the record, and an exam graded against the record (not
 against the outgoing seat's memory) decides when the hand-off is done.
 If a seat does compact, it re-certifies from source before any action it
-cannot undo. `../templates/.claude/commands/succession.md` has the steps.
+cannot undo. The `succession` routine has the steps.
 
 A written rule to do this is not enough. Every coordinator seat in one
 long run broke it, each meaning to comply and each overtaken by the work
@@ -81,13 +81,13 @@ compaction.
 **Layer:** contract
 
 A coordinator that starts with a vague mandate spends its first turns
-rediscovering what the seat above already knew. A charter prevents that.
-The skeleton is `../templates/.claude/commands/coordinator.md`. Each part
-has a reason:
+rediscovering what the previous seat already knew. A charter prevents that.
+The skeleton is the `coordinator` routine (`.claude/commands/coordinator.md`).
+Each part has a reason:
 
-- **The seat, and who it never addresses.** The coordinator does not
-  speak to the human directly unless the charter says so. A seat that
-  starts improvising status for a person has promoted itself.
+- **The seat, and the dialogue it holds.** The coordinator holds the
+  human dialogue; lanes never talk to the human. One voice means the
+  human gets one account of the fleet, not six that disagree.
 - **The order, quoted exactly.** Paraphrase is where drift enters.
 - **A narrow boot.** Sync, branch, read the lane skeleton once, read only
   the newest slice of the tracking record.
@@ -100,6 +100,8 @@ has a reason:
 - **One landing, one fixed shape**, then the lane stops.
 - **The push rule.** The coordinator pushes on green; the stop classes
   wait for a human (`getting-started.md`, "Who pushes").
+- **The model.** The coordinator names its own tier, the strongest, and
+  each lane's tier.
 
 ## The merge step is the bottleneck
 
@@ -110,19 +112,12 @@ every change through one coordinator and that seat becomes the funnel.
 In one fleet, finished lanes waited in line while a single seat landed
 about one batch an hour.
 
-The fix is an express lane. A lane commits to its own lane branch. The
-coordinator verifies that commit and pushes the verified commit to a
-branch the normal gates land. The gates do not change; only the queue
-does. Keep it bounded:
-
-- at most three express landings in flight;
-- a fixed list of classes that never go express (at least the five stop
-  classes);
-- before picking the next lane, check it merges cleanly against the
-  coordinator's head; shared generated files are where lanes collide.
-
-This is designed, not proven. Canary it: run a handful of clean express
-landings and measure them before making it the default.
+The fix is an express lane: lanes commit to their own branches, and the
+coordinator verifies each commit and sends it through the normal gates,
+at most three in flight. Never express: the five stop classes, plus flag
+flips, database migrations and new public copy. It is designed, not
+measured, so canary it. The canonical write-up is the `coordinator`
+routine (`.claude/commands/coordinator.md`).
 
 ## Keep the fleet small enough to see
 
@@ -139,13 +134,13 @@ shared lock.
 nobody can see stalls in silence. Every lane prompt names what it may do
 without asking.
 
-**Land the plane at a limit.** When a usage limit approaches, each lane
+**Stop cleanly at a usage cap.** When a usage cap approaches, each lane
 commits its work in progress to its own branch and stops; a script with
 no model in it pushes only what reads green; a resume is scheduled.
 
 ## Recon is evidence, not a finding
 
-**Layer:** invariant
+**Layer:** contract (its premise is an invariant: AI can confabulate fluently)
 
 A charter drawn from the coordinator's memory inherits every place that
 memory is stale, so a cheap recon lane looks first. But a model can state
@@ -157,7 +152,7 @@ conclusion to what it actually observed.
 
 ## The record is the channel
 
-**Layer:** invariant
+**Layer:** contract (its premise is an invariant: memory lives outside the worker)
 
 Check in once per expected landing, never by polling. A short digest is
 the wake signal. And use the durable record as the channel: a live
@@ -185,12 +180,12 @@ mistakes are a short list: a gauge that turns "could not check" into
 "fine"; a local copy of a tool that already exists; a build that never
 asked what the system already knew. Review is more delegable than
 authorship whenever its failure modes are enumerable. The questions are
-in `../templates/.claude/commands/manager-pre-push-review.md`.
+in the `manager-pre-push-review` routine.
 
-The review reports in three states: pass (naming the command and its
-result), fail (naming the file and line), or **unmeasured**, in that
-word. A checklist that only knows pass and fail answers pass on the day
-it cannot look. And a green checklist covers only the failures someone
+The review reports in three states: clear (naming the command and its
+result), breach (naming the file and line), or **cannot-measure**, in
+that word. A checklist that only knows pass and fail answers pass on the
+day it cannot look. And a green checklist covers only the failures someone
 thought to list. Keep a verifying seat above it.
 
 ## The turn-reduction laws
@@ -213,7 +208,7 @@ thought to list. Keep a verifying seat above it.
 
 ## Cost is a lens, not a stop
 
-**Layer:** invariant
+**Layer:** contract (its premise is an invariant: Goodhart's law)
 
 Read spend to learn where effort goes; never make it a target the fleet
 must hit. A spend number turned into a stop is Goodhart's law: the fleet
@@ -232,15 +227,15 @@ they could not hold it. And when a limit seems to bind, ask who set it:
 a larger machine was one setting away for days while the team worked
 around the limit.
 
-## What this costs, and what is unmeasured
+## What this costs, and what is not measured
 
 **Coordination is real work.** Someone plans the lane split, draws
 disjoint ownership, verifies each report and holds the commit decision.
 That is where the coordinator's spend goes, and it is the price of a
 fleet's throughput.
 
-**The defect rate is unmeasured.** The cost finding justifies the
-turn-reduction laws on its own. It says nothing about mistakes. Whether
-tiered seats make fewer, the same or more errors than one model in every
-seat has not been measured. Say "unmeasured" when you adopt this, and do
-not let a cost result imply a quality result.
+**The defect rate has not been measured.** The cost finding justifies
+the turn-reduction laws on its own. It says nothing about mistakes.
+Whether tiered seats make fewer, the same or more errors than one model
+in every seat is unknown. Say so when you adopt this, and do not let a
+cost result imply a quality result.

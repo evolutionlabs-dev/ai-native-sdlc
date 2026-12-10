@@ -1,0 +1,10 @@
+# Every text file is checked out with LF endings on every platform, so the
+# release zip builds to the same bytes everywhere.
+* text eol=lf
+# Binary files are never converted.
+*.zip binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary

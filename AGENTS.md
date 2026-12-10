@@ -10,7 +10,7 @@ method itself. This repository runs on it, so its rules apply here too.
 - `templates/`: the brief and the seven routines an adopter installs.
 - `docs/`: the guides, including `layers.md` and `receipts.md`.
 - `sdlc/`, `adopt.py`, `install.py`, `install.sh`: the tools that ship.
-- `scripts/kit_check.py`, `scripts/build_dist.py`, `tests/`: the kit's own gates. They do not ship.
+- `scripts/kit_check.py`, `scripts/build_dist.py`, `tests/`: the kit's own gates. They ship in the release zip, so the kit can check itself from it; the installer does not copy them into a target.
 - `dist/`: the release zip and `SHA256SUMS`, built, never hand-edited.
 
 ## The gates
@@ -23,7 +23,10 @@ python3 -m pytest -q
 python3 scripts/build_dist.py --check
 ```
 
-Each reads clear, breach or cannot-measure. Red is not green, and
+`kit_check` includes `consistency` (the prose brief and
+`sdlc/rules/upstream.yaml` agree on every rule's layer) and `statements`
+(where the kit names the Attention Factory statements, the brief lists all
+15, exactly and in order). Each check reads clear, breach or cannot-measure. Red is not green, and
 cannot-measure is not green either. If you changed anything that ships,
 run `python3 scripts/build_dist.py` and commit `dist/` with the change.
 
@@ -36,12 +39,17 @@ accepting: a person or the gates admit a change.
 
 ## Rules for changing rules
 
+- **The prose brief is canonical.** `templates/AGENTS.md` sets each
+  rule's wording and layer; `sdlc/rules/upstream.yaml` must agree, and
+  names the brief heading it mirrors in `section:`. Edit the brief first.
 - **Every rule keeps its layer.** A rule in `templates/AGENTS.md` carries
-  a `**Layer:**` line under its heading: invariant, contract, binding, or
-  capability. Moving a rule between layers needs a stated reason.
+  a `**Layer:**` line under its heading, and so does every `###`
+  subsection: invariant, contract, binding, or capability. Moving a rule
+  between layers needs a stated reason.
 - **Rules with receipts.** A new rule names the incident that taught it,
   in one generalised sentence, and gives a one-line why. Add the receipt
-  to `docs/receipts.md`.
+  to `docs/receipts.md`, naming the brief heading, tagged observed once,
+  observed repeatedly, or inferred.
 - **Three states, no gate that cannot fail, judgment stays judgment.** A
   new check comes with a test that makes it go red.
 - **Tight.** Plain, short sentences, no em-dashes in new text. The brief

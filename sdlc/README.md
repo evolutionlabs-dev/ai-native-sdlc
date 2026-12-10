@@ -1,10 +1,10 @@
 # The tools
 
-Five small tools that make the method run. Python 3.9 or newer, standard library only, no network calls. Each reading is one of four words: **clear**, **breach**, **cannot-measure** or **skipped**. The gate blocks on breach and on cannot-measure, because "could not look" is never "nothing there". Skipped never blocks: it means a step does not apply here, and it always says why.
+Five small tools that make the method run. Python 3.9 or newer, standard library only, no network calls. Every gauge reads one of three states: **clear**, **breach** or **cannot-measure**. The gate blocks on breach and on cannot-measure, because "could not look" is never "nothing there". A check that does not apply here reads **skipped**: that is not a fourth state. It is reported with its reason and never counted, neither as clear nor as a block, and a verdict with nothing counted is cannot-measure.
 
 ## Two ways in
 
-- **Prose:** `./install.sh <repo>` copies `templates/` (AGENTS.md, CLAUDE.md, the routines). You edit the copies.
+- **Prose:** `./install.sh <repo>` copies `templates/` (AGENTS.md, CLAUDE.md, the routines) and the kit's guides into `docs/ai-native-sdlc/`, then lists every placeholder still to fill. The routines go to `.claude/commands/` unless you pass `--commands-dir <dir>`. You edit the copies.
 - **Tools:** `python3 adopt.py <repo>` infers your repository and renders a one-page AGENTS.md from rules kept as data. You change it through an overlay, never by hand.
 
 Both write AGENTS.md, so pick one owner for it. If AGENTS.md already exists, adopt.py never overwrites it: it writes `AGENTS.md.sdlc-proposed` beside it, and the doctor reads breach until a person merges the two.
@@ -17,13 +17,14 @@ python3 adopt.py <repo> --yes    # writes, then runs the doctor
 ```
 
 - **Reads:** the repository (git, `pyproject.toml`, `package.json`, `Makefile`, `Cargo.toml`, `go.mod`, CI files), the kit's rules (`sdlc/rules/upstream.yaml`) and your overlay (`.sdlc/overlay.yaml`).
-- **Writes:** `AGENTS.md`, a one-line `CLAUDE.md` pointer (only if absent, otherwise proposed), a starter `.sdlc/overlay.yaml`, `.sdlc/ratchet.json` and `.sdlc/edition.json`. It never deletes. A re-run that changes nothing writes nothing.
-- **States:** exit 0 done or nothing to do; 1 refused (bad rules, or an overlay that tries to drop or rewrite a keep rule; nothing is written); 2 cannot-measure (no rules file, or the target is not a directory).
+- **Writes:** `AGENTS.md`, a one-line `CLAUDE.md` pointer (only if absent, otherwise proposed), a starter `.sdlc/overlay.yaml`, `.sdlc/ratchet.json` and `.sdlc/edition.json`. It never deletes. A re-run that changes nothing writes nothing. The boot-size floor is not seeded while a `.sdlc-proposed` boot file waits.
+- **Never stored:** credentials, query strings or fragments from the remote URL, a local-path remote (only its name is kept), or any absolute path (the edition record says `.` for the root).
+- **States:** after writing, or with nothing to write, the exit code is the doctor's verdict: 0 clear, 1 breach, 2 cannot-measure. A dry run exits 0 and measures nothing. Refused (bad rules, or an overlay that tries to drop or rewrite a keep rule; nothing is written): 1. No rules file, or the target is not a directory: 2.
 - A value it cannot infer is unset, and every rule that needs it renders as "Skipped: needs X, which is unset (why)". No literal placeholder ever reaches the page; a surviving one is a render error.
 
 ## Rules as data
 
-Each rule in `sdlc/rules/upstream.yaml` has an `id`, a `band` (section), a `title`, a `layer`, the `text`, a one-line `why`, and optional `keep`, `gate` and `needs`. The layer is one of:
+Each rule in `sdlc/rules/upstream.yaml` has an `id`, a `band` (where it renders), a `title`, a `section` (the heading in the prose brief, `templates/AGENTS.md`, that it mirrors), a `layer`, the `text`, a one-line `why`, and optional `keep`, `gate` and `needs`. The prose brief is canonical: a rule carries its section's layer, and `scripts/kit_check.py` fails on any mismatch. The layer is one of:
 
 - `invariant`: true of any fleet of stateless AI workers.
 - `contract`: what any team must provide, whatever its tools.
@@ -38,27 +39,29 @@ Your overlay adds rules (new id), replaces rules (same id) and drops rules (`dro
 
 | Check | Clear | Breach | Cannot-measure or skipped |
 |---|---|---|---|
-| `edition` | adopt's files match their recorded digests | a file changed or vanished (drift, cause named) | cannot-measure: never adopted, or the record is unreadable |
+| `edition` | adopt's files match their recorded digests | a file changed or vanished (drift, cause named) | cannot-measure: never adopted, the record is unreadable, or it lists no files |
 | `boot_size` | AGENTS.md plus CLAUDE.md bytes at or under the floor | bytes grew past the floor | cannot-measure: no boot files, or no floor yet |
 | `rule_anchors` | every rendered rule is still on the page | a rule's anchor is gone (keep rules named first) | cannot-measure: no record or no AGENTS.md |
-| `proposed` | nothing waiting | a `.sdlc-proposed` file waits for a person | |
+| `proposed` | nothing waiting | a `.sdlc-proposed` file waits for a person | cannot-measure: the target is not a directory |
 | `ratchet:*` | each other class at or under its floor | a class grew | cannot-measure: detector changed, could not read, or zero with nothing scanned |
-| `tests` | a test command was found | | skipped: no test runner found |
+| `tests` | a test command was found (the gate runs it and reads its exit code) | the gate's test run exited non-zero | cannot-measure: no test command, or it could not start, timed out, or collected no tests |
 | `push_gate` | a pre-push hook or CI step runs the gate | CI exists but nothing runs the gate | skipped: no CI and no hook. Reported, never counted by the gate it describes |
+
+When `push_gate` is not clear, a clear verdict prints as "clear (not enforced: no hook or CI calls this gate)".
 
 Token counts are an estimate (characters divided by four) and are labelled so. No tokenizer is bundled.
 
 ## gate
 
-`python3 -m sdlc.gate <repo>`. Runs the doctor and folds it into one verdict: breach (exit 1) outranks cannot-measure (exit 2); otherwise clear (exit 0). Put it in a pre-push hook or a CI step. The kit must be on the import path there: keep a pinned copy (a submodule or a vendored folder, say `tools/ai-native-sdlc`) and run `PYTHONPATH=tools/ai-native-sdlc python3 -m sdlc.gate .`.
+`python3 -m sdlc.gate <repo> [--test-command CMD] [--timeout SECONDS]`. A minimal version of the brief's push gate. Runs the doctor, then runs the test command (the inferred one, or `--test-command`) and reads its exit code; no test command is cannot-measure, never clear. It folds everything into one verdict: breach (exit 1) outranks cannot-measure (exit 2); otherwise clear (exit 0). Put it in a pre-push hook or a CI step. The kit must be on the import path there: keep a pinned copy (a submodule or a vendored folder, say `tools/ai-native-sdlc`) and run `PYTHONPATH=tools/ai-native-sdlc python3 -m sdlc.gate .`.
 
 ## ratchet
 
-`python3 -m sdlc.ratchet <repo> [--update | --ack CLASS --reason "why"]`. Shrink is free, growth is red. The floor for each class is the lowest count seen, taken by a named detector version. A different detector version reads cannot-measure, because a floor is only a floor if the same instrument took it. `--update` seeds new classes and tightens on shrink; it never raises a floor. `--ack` raises one floor on purpose and keeps the reason in `.sdlc/ratchet.json`. Floors are seeded from your repository; the kit ships no size target.
+`python3 -m sdlc.ratchet <repo> [--update | --ack CLASS --reason "why"]`. Shrink is free, growth is red. The floor for each class is the lowest count seen, taken by a named detector version. A different detector version reads cannot-measure, because a floor is only a floor if the same instrument took it. `--update` seeds new classes and tightens on shrink; it never raises a floor, and it refuses (cannot-measure) to re-seed over a `.sdlc/ratchet.json` it cannot read. `--ack` raises one floor on purpose and keeps the reason in `.sdlc/ratchet.json`. Floors are seeded from your repository; the kit ships no size target.
 
 ## labels
 
-`python3 -m sdlc.labels <repo>`. Prints `gh label create` commands for the memory labels (`state/*`, `type/*`, `priority/*`); it never runs them. For a remote that is not GitHub, or no remote, it reads skipped and prints the list to create by hand. `area/*` labels name parts of your system, so the kit ships none.
+`python3 -m sdlc.labels <repo>`. Prints `gh label create` commands for the memory labels (`state/*`, `type/*`, `priority/now`, `priority/next`, `priority/later`, `risk/data-loss`, `risk/security`, `risk/cost`); it never runs them, and they never overwrite a label you already have. For a remote that is not GitHub, or no remote, it reads skipped and prints the list to create by hand. `area/*` labels name parts of your system, so the kit ships none.
 
 ## infer
 
