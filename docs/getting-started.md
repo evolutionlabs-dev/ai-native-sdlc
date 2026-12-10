@@ -1,148 +1,184 @@
 # Getting Started
 
-This kit sets up an AI-native software development lifecycle for a new or
-existing project: a standing brief (`CLAUDE.md`) every agent reads first, a
-computed structural map of your repository (the "chart," built by a
-scanner you adopt or build — this kit describes the tool and does not
-ship one) so agents can find the right files without reading everything,
-and a small set of working practices for running several AI coding agents
-against one repository without them stepping on each other.
+This kit sets up a software lifecycle for a team whose workers are AI
+agents that do not remember. It gives you three things:
 
-Read this document in order the first time. After that, keep it around as
-a reference for the pieces you don't touch often (originating a new
-attachment point, re-deriving a DONE hold period).
+- a standing brief, `AGENTS.md`, that every agent reads first;
+- seven routines, written as prompt files, for the work that repeats;
+- a set of working rules for running several agents against one
+  repository without them stepping on each other.
+
+It also describes, without shipping, a computed map of your repository
+(the "chart") so an agent can find the right files without reading
+everything.
+
+Read this page in order the first time. Every rule in the kit carries a
+layer label; `layers.md` says how to read them. `receipts.md` lists the
+incident behind each rule that is new in 3.0.
 
 ---
 
 ## 1. Install
 
-1. **Copy the template.** Place `templates/CLAUDE.md` at the root of your
-   repository (or merge it into an existing one — see the note at the end
-   of this section). Fill in every `{{PLACEHOLDER}}` — the full table is
-   below. Do not leave a placeholder un-filled; an agent reading a literal
-   `{{TEST_RUNNER}}` string will not know what command to run.
-2. **Set up your chart tools.** This kit does not ship them (the README
-   says why). Adopt or build two commands: one that walks the repository
-   and emits its structural graph (`{{CHART_SCAN_CMD}}`), and one that
-   answers questions against that graph — which neighborhood covers this
-   file, which tests pin it, is the graph internally consistent
-   (`{{CHART_QUERY_CMD}}`). Until you have them, the standing brief plays
-   the role of the universal attachment point, and
-   `first-memory-surface.md` shows how to name a first neighborhood by
-   hand. Nothing else in the kit depends on these two commands existing.
-3. **Wire your own gates.** This kit does not ship a test runner, a
-   linter, or a staleness checker — those are yours. See "Bring Your Own
-   Gates" in the `CLAUDE.md` template for exactly what each gate needs to
-   do; you're free to use whatever tools already fit your stack.
-4. **Set up your merge review path**, whatever that looks like for your
-   team: a required status check, a review bot, a human reviewer. The
-   working practices in this kit assume *something* stands between a
-   pushed branch and the shared main branch — they don't require any
-   particular implementation of that gate.
-5. **If you're starting from zero** — no issues, no labels, no history —
-   read `first-memory-surface.md` before your first real session. It
-   walks through bootstrapping the memory surface and your first
-   attachment point from nothing.
+1. **Run the installer**, or copy by hand. `./install.sh <your-repo>`
+   copies the brief and the routines into your repository. It is
+   idempotent, and it never overwrites a file that differs from the
+   template unless you pass `--force`.
+2. **Make `AGENTS.md` your brief.** It is the main file. Many agent tools
+   read `AGENTS.md` at the root on their own. `CLAUDE.md` is a three-line
+   pointer to it, for tools that look for that name instead. Keep the law
+   in one file; a second copy drifts.
+3. **Fill in every placeholder.** The full table is at the end of this
+   page. An agent that reads a literal `{{TEST_RUNNER}}` does not know
+   what command to run, and it will guess.
+4. **Put the routines where your tool finds them.** The routines live in
+   `.claude/commands/`. That path is where one tool looks for slash
+   commands. With any other tool, the same files work as prompts: paste
+   the file, or copy it to that tool's own prompt or command folder. The
+   text is tool-neutral.
+5. **Wire your own gates.** The kit ships no test runner, linter or
+   staleness checker. "Bring Your Own Gates" in the brief says what each
+   gate must do. Use what fits your stack.
+6. **Set up a merge gate.** Something must stand between a pushed branch
+   and the shared main branch: a required status check, a review bot, a
+   person. The kit needs one; it does not care which.
+7. **Adopt or build the chart tools** when you are ready. You need two
+   commands: one that walks the repository and emits its structure
+   (`{{CHART_SCAN_CMD}}`), and one that answers questions against it
+   (`{{CHART_QUERY_CMD}}`). Until then, the brief is the single entry
+   point, and `first-memory-surface.md` shows how to name a first
+   neighborhood by hand.
+8. **Starting from zero?** If you have no issues, no labels and no
+   history, read `first-memory-surface.md` before your first real session.
 
-**Merging into an existing `CLAUDE.md`:** if your repository already has
-one, don't just concatenate the two files — that produces exactly the
-bloated, unreadable manual this kit warns against. Read through the
-template's sections, keep the ones that don't already exist in your file,
-and skip or trim anything that duplicates what you already have. The
-"Closing Note" at the end of the template — keep this file lean — applies
-doubly hard to a merge.
+**Merging into an existing brief.** If your repository already has an
+`AGENTS.md` or `CLAUDE.md`, do not concatenate. That produces the
+bloated manual the kit warns against. Keep the sections you lack, skip
+what you already have, and move the result into `AGENTS.md`.
 
 ---
 
-## 2. Your First Session
+## 2. Your first session
 
-Start a new agent session against the repository and give it a small,
-well-scoped task — not a sweeping first task. The point of the first
-session is to prove the loop works, not to ship something ambitious.
+Give the first session a small, well-scoped task. The point is to prove
+the loop works, not to ship something ambitious.
 
-A first session should, in order:
+A first session does this, in order:
 
-1. **Sync** — pull the latest shared branch before reading anything.
-2. **Read `CLAUDE.md`** — this happens automatically if your agent tooling
-   auto-injects project instructions; confirm it actually did, don't
-   assume.
+1. **Sync.** Pull the latest shared branch before reading anything.
+2. **Read the brief.** Confirm your tool actually loaded `AGENTS.md`. Do
+   not assume it did.
 3. **State the task in one line** and check whether an attachment point
-   already covers it (on a brand-new repository, none will yet — that's
-   expected; see `first-memory-surface.md` for creating the first one).
-4. **Do the work** — analyze, design, build, test, commit. Small, and on
-   its own branch.
-5. **Stop before pushing** if your team follows the ADBTC discipline (see
-   the template) — report what's committed and let a human decide when it
-   goes live. If your team has decided some pipelines push automatically,
-   say so explicitly rather than assuming.
-6. **Close the loop** — if the session found anything worth remembering
-   (a bug, a decision, a gap in the chart), write it down as an issue or a
-   doc update before ending the session. Nothing survives in the agent's
-   own memory past the end of the session.
+   covers it. On a new repository none will; that is expected.
+4. **Analyze, design, build, test, commit.** Small, on its own branch.
+5. **Push on green, or stop at a stop class.** See the next section.
+6. **Close the loop.** Anything worth remembering (a bug, a decision, a
+   gap in the chart) becomes an issue or a doc change before the session
+   ends. Nothing survives in the agent past the end of its context.
 
-Watch for exactly one thing on this first run: did the agent read the
-brief and actually follow it, or did it work as if `CLAUDE.md` didn't
-exist? If the latter, check that your tooling is actually injecting
-project instructions before troubleshooting anything else.
+Watch one thing on this first run: did the agent follow the brief, or
+did it work as if the brief did not exist? If the latter, check that
+your tool injects it before you debug anything else.
 
 ---
 
-## 3. Your First Ritual
+## 3. Who pushes
 
-Pick one recurring discipline and run it end-to-end before adding more.
-The two cheapest ones to start with:
+**Layer:** contract
 
-- **End-of-session close-out.** Before ending any work session, confirm:
-  nothing uncommitted is sitting in the working tree, every bug found got
-  an issue, every attachment point touched got its "last verified" date
-  bumped, and the report states plainly whether work is committed, merged,
-  or actually verified in production — see "Clean the Kitchen as You Cook"
-  in the template for the full checklist.
-- **Attachment-point staleness.** Run `{{STALENESS_CHECK}}` on a schedule
-  (weekly is reasonable to start) and look at what it flags. An
-  attachment point nobody has verified in months is actively misleading,
-  not just out of date.
+The agent analyzes, designs, builds, tests and commits freely. The
+coordinator (the session that holds the merge step) pushes when three
+gates are green on a quiet tree: preflight, the meta-suite, and the
+coverage ratchet. Red is not green. "Could not measure" is not green.
 
-Once both of those are running smoothly for a week or two, layer in the
-heavier rituals from the template as they become relevant: the
-canary-before-fan-out discipline the first time you're about to roll a
-change out across many similar things, the DONE-hold formula the first
-time you're grading whether a fix actually worked, the capability
-registry the first time you notice two agents built the same thing twice.
+Five stop classes wait for a human, per push:
 
-Don't adopt every ritual on day one. A kit this size adopted all at once
-is exactly the "boot cost nobody reads" failure mode the template warns
-about — bring in each practice when you hit the problem it solves, not
-before.
+- customer-facing sends;
+- money;
+- secrets: creating, rotating or exposing one;
+- deletions or history rewrites;
+- public surfaces.
+
+A plain "hold" from the human stops every push until they lift it. An
+out-of-band brake stops scheduled work and restores exactly what it
+stopped; the brake is a contract, and how you build it is a binding.
+
+Why: committing is local and reversible, and green gates are the
+evidence a push needs. The stop classes are the actions a gate cannot
+judge and a revert cannot undo. A team that wants a human on every push
+may say so in its overlay. That is a stricter setting, not the default.
 
 ---
 
-## Placeholder Reference
+## 4. Your first routine
 
-Every `{{PLACEHOLDER}}` used in `templates/CLAUDE.md` (and referenced from
-this guide), what it means, and an example value:
+Run one routine end to end before adding more. Two cheap ones to start:
+
+- **End of day** (`end-of-day.md`). Nothing uncommitted in the tree;
+  every bug found has an issue; every attachment point touched has its
+  "last verified" date bumped; the report says plainly whether work is
+  committed, merged, shipped or done.
+- **Staleness.** Run `{{STALENESS_CHECK}}` on a schedule, weekly to
+  start, and read what it flags. An attachment point nobody has verified
+  in months is misleading, not just old.
+
+When a routine is scheduled, its first run is part of shipping it. Start
+the first run by hand right after it merges and read the result. A job
+that has never run is not shipped.
+
+Bring in the other routines when you hit the problem each one solves:
+
+- `lane.md` the first time you split work across agents;
+- `coordinator.md` the first time one session runs a fleet of lanes;
+- `succession.md` the first time a session runs long enough to compact;
+- `manager-pre-push-review.md` and `ship-and-verify.md` once pushes are
+  routine;
+- `morning.md` once there is enough running to patrol.
+
+Do not adopt everything on day one. A kit adopted all at once is the
+"boot cost nobody reads" failure the brief warns about.
+
+---
+
+## Placeholder reference
+
+<!-- XO: re-check placeholder table after templates land -->
+
+Every `{{PLACEHOLDER}}` in `templates/` and in these guides. Fill each one
+in the same pass. Check with `grep -rho '{{[A-Z_]*}}' .` after install:
+the output should be empty.
 
 | Placeholder | Meaning | Example |
 |---|---|---|
-| `{{PROJECT_NAME}}` | The name of your project or repository, used in the template's title. | `Acme Data Platform` |
-| `{{REPO_URL}}` | The canonical URL of your repository, used anywhere the manual points an agent at "the repo" (for example, the protocol issue every session reads first). | `https://github.com/acme/data-platform` |
-| `{{TEST_RUNNER}}` | The single command that runs your test suite — the same command every agent and every CI run should use. | `pytest tests/ -q` or `npm test` |
-| `{{STALENESS_CHECK}}` | The command or script that flags docs, headers, or attachment points that claim to be current but describe something that has since changed. | `python scripts/check_stale_docs.py --strict` |
-| `{{METRICS_MODULE}}` | The module or script that reads real production data and reports the metric that decides whether a fix is actually DONE. | `metrics.calibration_report` |
-| `{{DOMAIN_CRITICAL_MARKER}}` | The test marker (or equivalent tag in your test runner) used to tag the small subset of tests whose failure means a wrong result could reach a real user. | `@pytest.mark.domain_critical` |
-| `{{DATA_DIR}}` | The directory where your team commits derived production data so sandboxed agents can read it without live database access. | `data/snapshots/` |
-| `{{CHART_SCAN_CMD}}` | The command that walks your repository and emits its structural graph (the chart). Yours to build or adopt; the kit describes it and does not ship it. | `python -m tools.chart_scan` |
-| `{{CHART_QUERY_CMD}}` | The command that answers questions against the chart: which neighborhood covers a file, which tests pin it, is the graph consistent. | `python -m tools.chart_query` |
-| `{{MANAGER_REVIEW_CMD}}` | The mechanical half of the pre-push review (the ritual in `.claude/commands/manager-pre-push-review.md`); the judgment questions stay hand-written. | `python -m tools.pre_push_review` |
-| `{{KERNEL_GEN_CMD}}` | The command that generates your orientation kernel and its per-audience projections from pointers into the brief, and verifies them with `--check` (`docs/orientation-kernel.md`). Yours to build; the kit gives the contract. | `python -m tools.kernel_gen` |
+| `{{PROJECT_NAME}}` | Your project's name, used in the brief's title. | `Acme Data Platform` |
+| `{{PROJECT_ROOT}}` | The absolute path of the checkout an agent works in. | `/work/data-platform` |
+| `{{REPO_URL}}` | The repository's canonical URL, for links such as the protocol issue. | `https://github.com/acme/data-platform` |
+| `{{DEFAULT_BRANCH}}` | The shared main branch. | `main` |
+| `{{BRANCH_PREFIX}}` | The prefix for agent work branches. | `agent` |
+| `{{TEST_RUNNER}}` | The one command that runs your tests, the same for every agent and CI. | `pytest -q` or `npm test` |
+| `{{META_TEST_PATH}}` | The fast, dependency-light structural suite (the meta-suite). | `tests/meta/` |
+| `{{PREFLIGHT_CMD}}` | The pre-push check that selects tests from the diff, deletions included. | `python -m tools.preflight` |
+| `{{COVERAGE_RATCHET_CMD}}` | The check that coverage did not fall below the committed baseline. | `python -m tools.coverage_ratchet` |
+| `{{DOMAIN_CRITICAL_MARKER}}` | The tag on the few tests whose failure means a wrong result reaches a user. | `@pytest.mark.domain_critical` |
+| `{{STALENESS_CHECK}}` | Flags docs and attachment points that claim to be current but are not. | `python scripts/check_stale.py` |
+| `{{ROT_SCAN_CMD}}` | The end-of-day sweep: structure, dead links, stale headers, stale index entries, expired time boxes. | `python -m tools.rot_scan` |
+| `{{METRICS_MODULE}}` | Reads real production data and reports the measures that decide DONE. | `python -m metrics` |
+| `{{DATA_DIR}}` | Where derived production data is committed so sandboxed agents can read it. | `data/snapshots/` |
+| `{{SEARCH_TOOL}}` | Lexical search over your issues and docs, the backstop for semantic search. | `python -m tools.search` |
+| `{{CAPABILITY_AUDIT_CMD}}` | Checks a file against the capability registry for local copies of shared tools. | `python -m tools.capability_audit` |
+| `{{ARCHITECTURE_GAUGE_CMD}}` | Reports whether your central shared data layer is carrying anything, and how healthy it is. | `python -m tools.substrate_gauge` |
+| `{{ARCHITECTURE_READ_CMD}}` | Asks that data layer what it already knows about a subject. | `python -m tools.substrate_read` |
+| `{{APP_PROBE_CMD}}` | Exercises the real UI or API at realistic sizes. | `npm run probe` |
+| `{{ACCEPTANCE_WALK_CMD}}` | Runs a standing acceptance walk over your user-facing surfaces, if you have one. | `python -m tools.walk` |
+| `{{UAT_LATEST_PATH}}` | Where that walk writes its latest result. | `status/uat_latest.json` |
+| `{{WORKFLOW_LIVENESS_PATH}}` | A committed snapshot of whether each scheduled job ran. | `status/workflow_liveness.json` |
+| `{{DEPLOY_HEALTH_PATH}}` | A committed snapshot of whether the live site serves what main built. | `status/deploy_health.json` |
+| `{{SHIP_VERIFY_SCRIPT}}` | The conflict check run before a push. | `scripts/ship_verify.sh` |
+| `{{MANAGER_REVIEW_CMD}}` | The mechanical half of the pre-push review; the judgment questions stay hand-written. | `python -m tools.pre_push_review` |
+| `{{CHART_SCAN_CMD}}` | Walks the repository and emits its structural graph. Yours to build or adopt. | `python -m tools.chart_scan` |
+| `{{CHART_QUERY_CMD}}` | Answers questions against the chart: which neighborhood covers a file, which tests pin it. | `python -m tools.chart_query` |
+| `{{KERNEL_GEN_CMD}}` | Generates the orientation kernel and checks it with `--check` (`orientation-kernel.md`). | `python -m tools.kernel_gen` |
 
-The ritual command files under `templates/.claude/commands/` carry a few
-more placeholders of their own (`{{DEFAULT_BRANCH}}`, `{{BRANCH_PREFIX}}`,
-`{{PROJECT_ROOT}}`, and the paths of the status artifacts your scheduled
-jobs write); each is named inline where it is used, and each is meant to
-be replaced in the same pass as the table above.
-
-If you introduce additional placeholders when adapting the template for
-your own stack, add a row here for each one — an un-filled placeholder
-that no one remembers the meaning of is exactly the kind of small rot
-this kit is meant to prevent.
+If you add a placeholder while adapting the kit, add a row here. An
+unfilled placeholder whose meaning nobody remembers is the small rot this
+kit exists to prevent.
