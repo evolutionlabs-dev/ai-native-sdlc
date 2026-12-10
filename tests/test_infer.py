@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 import json
 
-from conftest import git, make_repo
+from conftest import PY, git, make_repo
 from sdlc.infer import infer
 
 
@@ -11,7 +11,7 @@ def test_py_repo_infers_everything(py_repo):
     assert v["remote"].value.endswith("example/widget.git")
     assert v["project_name"].value == "widget"
     assert v["test_runner"].value == "pytest"
-    assert v["test_command"].value == "python -m pytest"
+    assert v["test_command"].value == f"{PY} -m pytest"
     assert v["ci_provider"].value == "github-actions"
     for k, val in v.items():
         assert val.source or val.reason, k  # every value says where it came from or why not
@@ -99,3 +99,14 @@ def test_a_local_path_remote_is_kept_by_name_only(tmp_path):
     v = infer(r)
     assert v["remote"].value == "origin" and str(tmp_path) not in v["remote"].value
     assert v["project_name"].value == "local"  # never named after the remote's bare name
+
+
+def test_test_command_names_the_python_on_path(py_repo, monkeypatch):
+    import sdlc.infer as mod
+    only3 = {"python3": "/usr/bin/python3"}
+    monkeypatch.setattr(mod.shutil, "which", lambda name: only3.get(name))
+    v = infer(py_repo)["test_command"]
+    assert v.value == "python3 -m pytest" and "python3: no python on PATH" in v.source
+    both = {"python": "/usr/bin/python", "python3": "/usr/bin/python3"}
+    monkeypatch.setattr(mod.shutil, "which", lambda name: both.get(name))
+    assert infer(py_repo)["test_command"].value == "python -m pytest"

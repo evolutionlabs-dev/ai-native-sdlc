@@ -1,7 +1,6 @@
---- description: The nine questions the coordinator answers in writing before
-ANY push under push-on-green. Verify, memory surface, house protocols,
-retirement, coverage, architecture anchor, direction, walk it as a user,
-security. Then push, or ask the human only for a stop class. ---
+---
+description: The nine questions the coordinator answers in writing before ANY push under push-on-green. Verify, memory surface, house protocols, retirement, coverage, architecture anchor, direction, walk it as a user, security. Then push, or ask the human only for a stop class.
+---
 
 # /manager-pre-push-review
 

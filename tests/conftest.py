@@ -21,6 +21,12 @@ GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
            "PYTHONPATH": str(KIT), "PYTHONDONTWRITEBYTECODE": "1"}
 
+# The interpreter name infer writes into a test command: python, or python3
+# when PATH has python3 and no python.
+from sdlc.infer import python_on_path  # noqa: E402
+
+PY = python_on_path()[0]
+
 
 def git(root: Path, *args: str) -> str:
     cp = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,

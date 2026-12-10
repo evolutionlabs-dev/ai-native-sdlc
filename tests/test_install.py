@@ -57,14 +57,14 @@ def test_install_globs_templates_and_guides_and_is_idempotent(tmp_path):
     target.mkdir()
     cp = run(kit, target)
     assert cp.returncode == 0, cp.stdout + cp.stderr
-    assert "7 written" in cp.stdout
+    assert "8 written" in cp.stdout  # seven files plus the starter .sdlc/stop-paths
     assert (target / "AGENTS.md").read_text().startswith("# ")
     assert (target / ".claude/commands/succession.md").exists()
     assert (target / "docs/ai-native-sdlc/getting-started.md").exists()
     assert (target / "docs/ai-native-sdlc/receipts.md").exists()
     assert not (target / "README.md").exists()
     again = run(kit, target)
-    assert again.returncode == 0 and "0 written, 7 unchanged" in again.stdout
+    assert again.returncode == 0 and "0 written, 8 unchanged" in again.stdout
 
 
 def test_install_lists_every_unfilled_placeholder_once_with_the_guide(tmp_path):
@@ -289,7 +289,7 @@ def test_inference_fills_new_files_only_and_names_each_source(tmp_path):
     assert (target / ".claude/commands/coordinator.md").read_text().endswith("On main.\n")
     assert ph("DEFAULT_BRANCH") in (target / "docs/ai-native-sdlc/getting-started.md").read_text()  # guides untouched
     again = run(kit, target)
-    assert "0 written, 6 unchanged, 1 kept" in again.stdout  # filled files read as unchanged; ours is kept
+    assert "0 written, 8 unchanged, 1 kept" in again.stdout  # filled files read as unchanged; ours is kept
     assert "kept       .claude/commands/lane.md" in again.stdout
 
 
@@ -332,9 +332,9 @@ def test_hook_blocks_on_breach_and_cannot_measure_then_allows(tmp_path):
     p = _push(target)
     assert p.returncode == 0, p.stderr
     assert "clear: the tests passed" in p.stderr
-    again = run(kit, target, "--hook", "--test-command", "true")
-    assert again.returncode == 1 and "already exists" in again.stdout
-    assert "grep -q pass" in hook.read_text()  # never overwritten
+    again = run(kit, target, "--hook")
+    assert again.returncode == 0 and "already the kit's current hook; unchanged" in again.stdout
+    assert "grep -q pass" in hook.read_text()  # its TEST_CMD is kept
 
 
 def test_hook_blocks_when_the_command_is_missing(tmp_path):

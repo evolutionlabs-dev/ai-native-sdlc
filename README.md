@@ -1,5 +1,6 @@
 # AI-Native SDLC Kit
-**Version 3.0.0** (unreleased: ships together with the Attention Factory repository).
+**Version 3.0.0** (unreleased: ships together with its companion, the
+[Attention Factory](#the-attention-factory) repository).
 
 A small method for running AI coding agents against a real repository,
 when the agents forget everything between sessions. It installs a short
@@ -11,47 +12,58 @@ it elsewhere, read [templates/AGENTS.md](templates/AGENTS.md), the core.
 
 ## If your agents flood you with pull requests
 
-The answer is a mechanism, not a habit:
+The answer is a mechanism, not a habit. Three parts are code you can test
+on your own repository in the first hour:
 
-1. **Lanes propose.** Each agent works on its own branch and never talks
-   to you.
-2. **The coordinator admits on green.** One session holds your dialogue
-   and lands a change only when your test command passes on a quiet tree.
-3. **The pre-push hook enforces green.** `./install.sh <repo> --hook`
-   writes a hook that runs your tests and blocks the push when they fail,
+1. **The pre-push hook blocks red.** `./install.sh <repo> --hook` writes a
+   plain `sh` hook that runs your tests and blocks the push when they fail,
    and also when they could not run at all.
-4. **`sdlc digest` is your daily view.** It lists what landed since a
-   ref. Commits in a stop class (customer-facing sends, money, secrets,
-   deletions or history rewrites, public surfaces) come first, under
-   "Needs you", found by a `Stop-Class:` trailer or a `stop_paths` glob.
-   Everything else is counted, by author.
+2. **The same hook blocks stop classes until you say yes.** Customer-facing
+   sends, money, secrets, deletions or history rewrites, public surfaces: a
+   commit marked with a `Stop-Class:` trailer, or touching a path you list
+   in `.sdlc/stop-paths`, does not leave the machine until it carries
+   `Approved-by:` from a human.
+3. **The digest is your daily view.** `python3 .sdlc/digest.py` lists what
+   landed: what needs you first, then what you approved, then a count of
+   the rest.
+
+And one part is a practice the kit gives you prompts for: lanes (one
+agent, one task, one branch) propose; one coordinator session holds your
+dialogue and admits work on green.
 
 ```
-$ python3 -m sdlc digest ~/src/your-repo --since v1.4.0      (abridged)
-Needs you (2)
-  3f2a91c  billing: change the refund window  (lane-billing)
-      Stop-Class: money
+$ python3 .sdlc/digest.py --since v1.4.0                       (abridged)
+Needs you (1)
   8be04d2  pricing page copy  (lane-docs)
-      touches docs/public/pricing.md (stop path docs/public/**)
-Landed on green (37 commit(s), 4 author(s))
+      touches docs/public/pricing.md (stop path docs/public/*)
+Approved (1)
+  3f2a91c  billing: change the refund window  (Approved-by: Dana)
+Landed (not re-verified here) (37 commit(s), 4 author(s))
   lane-parser (14)   lane-tests (11)   lane-docs (8)   you (4)
 Review load saved by this digest: unmeasured.
 ```
 
-That last line is the honest limit: how much human review this leaves
-has not been measured. Measure it on your own repository first.
+Two honest limits. The hook stops mistakes, not a determined agent: an
+agent can write the trailer or skip the hook. If your agents open pull
+requests, back the hook with CODEOWNERS on the same paths and branch
+protection; `./install.sh <repo> --codeowners @you` prints the lines, and
+[getting started](docs/getting-started.md) has the recipe. And how much
+human review all this saves has not been measured. Measure it on your own
+repository first.
 
 ## Quick start
 
-Five commands. The last one waits until you need it.
+Four commands, from a clone of this repository:
 
 ```bash
 git clone https://github.com/evolutionlabs-dev/ai-native-sdlc.git && cd ai-native-sdlc
-./install.sh ~/src/your-repo              # the core
-./install.sh ~/src/your-repo --hook       # no push unless your tests pass
+./install.sh ~/src/your-repo              # the core, the digest, stop-paths
+./install.sh ~/src/your-repo --hook       # no red push, no unapproved stop class
 ./install.sh --list-modules               # what you can add, and when
-./install.sh ~/src/your-repo --with fleet # later, when a need appears
 ```
+
+Add a module later, when its "you need it when" is true:
+`./install.sh ~/src/your-repo --with fleet`.
 
 From the release zip, the first line is
 `unzip ai-native-sdlc-3.0.0.zip && cd ai-native-sdlc-3.0.0`. The kit
@@ -64,17 +76,16 @@ inferred (filled only in files written now; existing files are never edited):
   PROJECT_NAME    your-repo          from pyproject.toml
   DEFAULT_BRANCH  main               from local branches
   TEST_CMD        python3 -m pytest  from pyproject.toml [tool.pytest]
-  wrote      AGENTS.md
+  wrote      AGENTS.md, CLAUDE.md, .sdlc/digest.py, .sdlc/stop-paths
   wrote      .claude/commands/coordinator.md   (and end-of-day.md, lane.md)
   wrote      docs/ai-native-sdlc/getting-started.md   (and the other guides)
 3 placeholders to fill (each is explained in docs/ai-native-sdlc/getting-started.md):
   {{BRAKE_LOCATION}}  {{BRANCH_PREFIX}}  {{STANDING_ORDERS_PATH}}
 ```
 
-The core has six placeholders. The installer fills the three it can
-infer with confidence and lists the rest. `--no-infer` skips that.
-`--check` writes nothing and fails while any placeholder is unfilled;
-put it in CI. It never overwrites a file you changed without `--force`.
+The installer fills the three placeholders it can infer and lists the
+rest. `--check` writes nothing and fails while any is unfilled; put it in
+CI. It never overwrites a file you changed without `--force`.
 
 ## Core and modules
 

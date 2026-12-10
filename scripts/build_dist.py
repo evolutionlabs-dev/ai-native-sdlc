@@ -22,6 +22,8 @@ reported, and a maintainer removes them with `git rm`.
 
     python scripts/build_dist.py            # build into dist/
     python scripts/build_dist.py --check    # rebuild in a temp dir, compare to dist/
+                                            # (exit 2, cannot-measure, outside a git clone:
+                                            # an unzipped release cannot rebuild itself)
     python scripts/build_dist.py --root DIR --out DIR
 
 Stdlib only.
@@ -66,6 +68,17 @@ def _keep(relpath: str) -> bool:
     name = parts[-1]
     return (not relpath.startswith(EXCLUDE_DIRS) and not any(p in SKIP_DIRS for p in parts[:-1])
             and name not in SKIP_NAMES and os.path.splitext(name)[1] not in SKIP_SUFFIXES)
+
+
+def in_work_tree(root: Path) -> bool:
+    """True when git runs and root is the top of a git work tree (a clone of the kit).
+    An unzipped release, even one unzipped inside another repository, is not."""
+    try:
+        cp = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                            capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return cp.returncode == 0 and Path(cp.stdout.strip()).resolve() == Path(root).resolve()
 
 
 def tracked(root: Path) -> list[str]:
@@ -146,6 +159,10 @@ def main(argv: list[str] | None = None) -> int:
     dist = Path(args.out).resolve() if args.out else root / "dist"
 
     if args.check:
+        if not in_work_tree(root):
+            print("build_dist --check: cannot-measure: clone only (the release is built from git ls-files, "
+                  f"and {root} is not a git work tree)")
+            return 2
         version = read_version(root)
         with tempfile.TemporaryDirectory() as td:
             zpath, sums, files = build(root, Path(td))

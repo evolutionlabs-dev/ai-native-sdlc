@@ -1,7 +1,6 @@
---- description: Succession and re-certification for the coordinator seat.
-Name the successor before the first compaction, hand off through an audited
-living issue, examine against the record, and re-certify from source after
-every compaction. Holds the eight questions. ---
+---
+description: Succession and re-certification for the coordinator seat. Name the successor before the first compaction, hand off through an audited living issue, examine against the record, and re-certify from source after every compaction. Holds the eight questions.
+---
 
 # /succession
 

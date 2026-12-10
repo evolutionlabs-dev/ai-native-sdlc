@@ -3,9 +3,7 @@
 This kit is released under the **MIT License** (`LICENSE-MIT.txt`), for the
 code and the written method alike.
 
-The project owner ruled on 2026-09-16 that the kit be open source under a
-state-of-the-art licence, and left the choice to the kit's specifier. MIT
-is the permissive, state-of-the-art choice for a kit whose purpose is
+Evolution Labs chose MIT on 2026-09-16 because the kit's purpose is
 adoption: anyone may fold this method into anything, including
 closed-source commercial products, with attribution and no obligation to
 share changes back. That is the point of publishing a method.

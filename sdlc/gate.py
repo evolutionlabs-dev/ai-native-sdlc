@@ -18,7 +18,10 @@ read as "nothing there".
 ``sdlc gate`` is a minimal version of the push gate the brief describes. It
 runs the doctor, then runs the test command and reads its exit code. The
 command is ``--test-command`` when given, otherwise the one inferred from the
-repository. No test command means cannot-measure, never clear. A command that
+repository. No test command means cannot-measure, never clear. On a prose
+install (AGENTS.md, no .sdlc/edition.json) the doctor's adopt-path checks
+read "skipped: prose install", so the verdict rests on the tests and the
+other checks that apply. A command that
 starts with ``python`` or ``python3`` runs on the interpreter running the gate.
 
 Exit codes: 0 clear, 1 breach, 2 cannot-measure (both non-zero codes block).

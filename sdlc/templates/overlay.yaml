@@ -13,8 +13,11 @@
 # drop: []
 #
 # Paths whose changes a person should see, whatever the commit says.
-# `python3 -m sdlc digest .` lists commits touching them under "Needs you".
+# The digest (python3 .sdlc/digest.py) lists commits touching them under
+# "Needs you". * also matches /, so "billing/*" covers billing/x/y.py.
+# The pre-push hook reads only .sdlc/stop-paths, so a path that should stop
+# a push belongs there; globs here are added to it for the digest only.
 # stop_paths:
-#   - "billing/**"
-#   - "**/migrations/**"
+#   - "billing/*"
+#   - "*migrations/*"
 version: 1

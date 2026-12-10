@@ -1,7 +1,6 @@
---- description: Session-close ritual. Validate, grade what shipped against
-the merge log, close the memory surface, sweep rot, append never rewrite,
-leave it clean, archive finished lanes, post the daily digest for the human,
-and report honest status. ---
+---
+description: Session-close ritual. Validate, grade what shipped against the merge log, close the memory surface, sweep rot, append never rewrite, leave it clean, archive finished lanes, post the daily digest for the human, and report honest status.
+---
 
 # /end-of-day
 
@@ -112,17 +111,18 @@ waited for their yes, and this daily digest of everything else. Run it for
 the day:
 
 ```bash
-python3 -m sdlc digest <repo> --since <yesterday's ref>; echo "exit=$?"
+python3 .sdlc/digest.py --since <yesterday's ref>; echo "exit=$?"
 ```
 
-- Run it from the kit folder with `<repo>` as the path to this repository,
-  or from here with `.` after `pip install` of the kit.
+- Run it from the repository root. The installer put it there; it needs
+  nothing but Python.
 - `<yesterday's ref>` is the last commit the previous digest covered. Write
   it at the foot of each digest so the next one can start there.
-- It lists what landed on `{{DEFAULT_BRANCH}}`, one line per commit, grouped
-  by author. Under "Needs you" at the top it puts any commit with a
-  `Stop-Class:` trailer, or touching a path listed under `stop_paths` in
-  `.sdlc/overlay.yaml`.
+- It lists what landed on `{{DEFAULT_BRANCH}}`, one line per commit. At the
+  top, "Needs you": any commit with a `Stop-Class:` trailer, or touching a
+  path in `.sdlc/stop-paths`, and no `Approved-by:`. Then "Approved", then
+  "Landed (not re-verified here)": the digest never re-runs a gate, so it
+  never calls anything green.
 - Exit 0 is clear, 1 means something needs the human, 2 is cannot-measure.
   On 2, say so and post Step 2's log instead. Never post an empty digest as
   "nothing landed".

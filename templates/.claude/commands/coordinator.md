@@ -1,6 +1,6 @@
---- description: The coordinator charter skeleton. Paste-ready shape for
-starting a fresh coordinator session that owns the merge step and the human
-dialogue, runs a lane fleet, and asks the human only what is truly theirs. ---
+---
+description: The coordinator charter skeleton. Paste-ready shape for starting a fresh coordinator session that owns the merge step and the human dialogue, runs a lane fleet, and asks the human only what is truly theirs.
+---
 
 # /coordinator
 
@@ -113,8 +113,8 @@ tenure, not with the work. A fresh seat carries only what this shift needs
 > **Review.** If the quality module is installed, answer
 > `/manager-pre-push-review` in writing. Spawn one adversarial lane, strongest
 > tier, whose only input is the DIFF, to name what it would reject. Prefer a
-  reviewer outside this fleet when you have one:
-> independent review beats self-review.
+> reviewer outside this fleet when you have one: independent review beats
+> self-review.
 >
 > **Gates once, on a quiet tree, at commit time** (contract). Report every exit
 > code raw, captured with the command, never read off a tail.

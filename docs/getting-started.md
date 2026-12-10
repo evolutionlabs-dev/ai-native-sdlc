@@ -80,18 +80,53 @@ second copy drifts.
 ```
 
 This writes `.git/hooks/pre-push`, a small shell script. The hook needs
-no kit and no pip. It runs your test command and blocks the push when
-the tests fail (breach), and when the command cannot run or the tree is
-not quiet (cannot-measure). Cannot-measure is not green.
+no kit and no pip. On every push it does two things, cheapest first:
 
-`--hook` refuses, and writes nothing, when a pre-push hook already
-exists (call your test command from your own hook instead) or when no
-test command is known (pass `--test-command '<cmd>'`).
+1. **Stop classes.** It reads every commit being pushed. A commit with a
+   `Stop-Class:` trailer, or touching a path that matches a glob in
+   `.sdlc/stop-paths`, blocks the push as "needs you" unless it carries an
+   `Approved-by:` trailer. A human approves by adding that trailer
+   (`git commit --amend --trailer 'Approved-by: <name>'`), which is the
+   record. `SDLC_APPROVED=<name> git push` approves one push but writes
+   nothing into history, so the digest will still list those commits
+   under "Needs you"; prefer the trailer.
+2. **Tests.** It runs your test command on the commit you have checked
+   out and blocks the push when the tests fail (breach), and when the
+   command cannot run or the tree is not quiet (cannot-measure).
+   Cannot-measure is not green. It tests the tip only, not every commit
+   in the push.
 
-Know its limits. A hook is local: `git push --no-verify` skips it, and a
-fresh clone has none until someone runs `--hook` again. Back it with a
-merge gate on the server: a required status check, a review bot or a
-person. The kit needs one; it does not care which.
+`.sdlc/stop-paths` is a file in your repository, one glob per line, `*`
+matching across folders. The installer writes it with examples commented
+out; uncomment or add your own and commit it. The hook and the digest
+both read it.
+
+`--hook` refuses, and writes nothing, when a pre-push hook it did not
+write already exists (call your test command from your own hook
+instead) or when no test command is known (pass `--test-command
+'<cmd>'`). A hook from an older kit is upgraded.
+
+Know its limits. The hook stops mistakes, not a determined agent: an
+agent can write `Approved-by:` itself, `git push --no-verify` skips the
+hook, and a fresh clone has none until someone runs `--hook` again. The
+real enforcement is on the server; see the next section.
+
+### If your agents open pull requests
+
+Make the server hold the same line:
+
+1. **Require the test check.** In your host's branch protection for the
+   default branch, require the CI job that runs your test command, so a
+   red pull request cannot merge.
+2. **Make stop paths need a human.** `./install.sh <repo> --codeowners
+   @you` prints a CODEOWNERS line for each glob in `.sdlc/stop-paths`. Add
+   them to your CODEOWNERS file and turn on "require review from code
+   owners". A pull request that touches billing then cannot merge without
+   you, however it was pushed.
+3. **Let the rest merge on green.** Everything outside the stop paths
+   merges when the check passes, with no human review, and shows up in the
+   digest. That is the trade the kit proposes; whether it suits your risk
+   is your call.
 
 `python3 -m sdlc gate <repo>` is the same gate with the doctor's checks
 folded in. It needs the kit on the import path; see `sdlc/README.md`.
@@ -155,28 +190,27 @@ The digest is the human's view of what landed. It is how one person
 keeps up with many lanes without reading every pull request.
 
 ```bash
-python3 -m sdlc digest /path/to/your-repo --since <ref>
+python3 .sdlc/digest.py --since <ref>
 ```
 
-Run it from the kit folder, or anywhere after `pip install .` in the
-kit folder. It lists what landed on the default branch since the ref
-(with no `--since`, the last 24 hours), one line per commit, grouped by
-author. It is read-only and does not re-run any gate. At the top,
-under "Needs you", it puts every commit that is in a stop class, found
-two ways:
+The installer put `digest.py` in your repository; run it from the root.
+It needs only Python. (`python3 -m sdlc digest <repo>` from the kit runs
+the same code.) It lists what landed on the default branch since the
+ref (with no `--since`, the last 24 hours), one line per commit, and is
+read-only. It sorts commits three ways:
 
-- **A trailer.** A commit message line such as `Stop-Class: money`.
-- **A path.** A commit that touches a path matching a `stop_paths` glob.
+- **Needs you:** in a stop class (a `Stop-Class:` trailer, or touching a
+  path in `.sdlc/stop-paths`) with no `Approved-by:`. Either something got
+  past the hook, or it was approved for one push with `SDLC_APPROVED`,
+  which leaves no record. Look now.
+- **Approved:** in a stop class, with who approved it.
+- **Landed (not re-verified here):** the rest, counted by author. The
+  digest never re-runs a gate, so it never calls a commit green.
 
-Put the globs in `.sdlc/overlay.yaml` in your repository (create it if
-it is not there), or pass them with `--stop-paths`:
-
-```yaml
-stop_paths:
-  - "billing/**"
-  - "db/migrations/**"
-  - "docs/public/**"
-```
+`--stop-paths` adds globs for one run. A `stop_paths:` list in
+`.sdlc/overlay.yaml` is read too, for repositories on the adopt path, but
+by the digest only: the hook reads `.sdlc/stop-paths` alone, so put every
+path you want blocked there.
 
 It exits 0 when nothing needs you, 1 when something does, and 2 when
 it cannot measure (for example, the ref is unknown). Never read exit 2
@@ -289,8 +323,8 @@ The installer lists the unfilled ones it copied, and
 | `{{KERNEL_GEN_CMD}}` | guide | Generates the orientation kernel and checks it with `--check` (`orientation-kernel.md`). | `python -m tools.kernel_gen` |
 
 Extra stop classes are not a placeholder: list them on the overlay line
-in `AGENTS.md`, and add their paths to `stop_paths` so the digest flags
-them.
+in `AGENTS.md`, and add their paths to `.sdlc/stop-paths` so the hook
+blocks them and the digest flags them.
 
 If you add a placeholder while adapting the kit, add a row here. An
 unfilled placeholder whose meaning nobody remembers is the small rot

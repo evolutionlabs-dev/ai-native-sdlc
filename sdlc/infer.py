@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -216,11 +217,20 @@ def _pytest_marker(root: Path) -> str | None:
     return None
 
 
+def python_on_path() -> tuple[str, str]:
+    """('python' or 'python3', a note). python3 when PATH has python3 and no python
+    (a Mac with only the system Python, for one)."""
+    if shutil.which("python") is None and shutil.which("python3"):
+        return "python3", " (python3: no python on PATH)"
+    return "python", ""
+
+
 def infer_tests(root: Path) -> tuple[Value, Value]:
     found: list[tuple[str, str, str]] = []  # (runner, command, source)
     marker = _pytest_marker(root)
     if marker:
-        found.append(("pytest", "python -m pytest", f"from {marker}"))
+        py, note = python_on_path()
+        found.append(("pytest", f"{py} -m pytest", f"from {marker}{note}"))
     pkg = root / "package.json"
     if pkg.exists():
         try:

@@ -581,6 +581,11 @@ def check_routines(root: Path) -> Result:
         mod = p.parent.parent.name
         if p.stem not in MODULE_ROUTINES.get(mod, []):
             problems.append(f"{rel(root, p)} is not one of the {len(ROUTINES)} routines")
+    for p in sorted(cmd_dir.glob("*.md")) + sorted((root / MODULES_DIR).glob("*/commands/*.md")):
+        head = p.read_text(encoding="utf-8").split("\n", 3)
+        if not (len(head) >= 3 and head[0] == "---" and head[1].startswith("description: ") and head[2] == "---"):
+            problems.append(f"{rel(root, p)} does not open with front matter: '---', "
+                            "'description: <one line>', '---' (tools read the description there)")
     expect = {"core": len(CORE_ROUTINES), "module": len(ROUTINES) - len(CORE_ROUTINES), "total": len(ROUTINES)}
     missing = []
     for doc in ("README.md", "docs/getting-started.md"):
@@ -643,16 +648,27 @@ def check_wrap(root: Path) -> Result:
         return Result(name, CANNOT, "templates/ holds no markdown to check")
     long_lines = []
     for p, t in files:
-        for lineno, line in enumerate(strip_fences(t).split("\n"), 1):
+        prev = ""
+        body = strip_fences(t).split("\n")
+        front = 0  # front matter (--- ... ---) holds one-line YAML values; it is exempt
+        if body and body[0] == "---":
+            front = next((i + 1 for i, l in enumerate(body[1:], 1) if l == "---"), 0)
+        for lineno, line in enumerate(body, 1):
+            if lineno <= front:
+                continue
+            # A rewrap that drops the '>' turns the rest of a quote into stray indented text.
+            if prev.startswith(">") and line.startswith(" ") and line.strip():
+                long_lines.append(f"{rel(root, p)}:{lineno} continues a blockquote without its '>'")
+            prev = line
             if line.lstrip().startswith("|"):
                 continue
             if len(line) > WRAP_MAX:
                 long_lines.append(f"{rel(root, p)}:{lineno} is {len(line)} characters")
     if long_lines:
-        return Result(name, BREACH, f"{len(long_lines)} line(s) over {WRAP_MAX} characters in {len(files)} "
-                                    "template file(s)", long_lines)
+        return Result(name, BREACH, f"{len(long_lines)} wrap problem(s) in {len(files)} template file(s)",
+                      long_lines)
     return Result(name, CLEAR, f"every prose line in {len(files)} template file(s) is {WRAP_MAX} characters "
-                               "or fewer (fences and table rows excepted)")
+                               "or fewer (fences and table rows excepted); no blockquote lost its '>'")
 
 
 # ---------------------------------------------------------------- 8 scrub

@@ -1,6 +1,5 @@
---- description: Daily operational check. Sync, grade what shipped against the
-merge log, audit the quality gates and DONE holds, patrol workflow, deploy and
-artifact health, archive finished lanes, work the queue, and name one target.
+---
+description: Daily operational check. Sync, grade what shipped against the merge log, audit the quality gates and DONE holds, patrol workflow, deploy and artifact health, archive finished lanes, work the queue, and name one target.
 ---
 
 # /morning

@@ -1,7 +1,6 @@
---- description: Ship a committed change and prove where it got to. Gates
-green first, conflict check, never push over a running verdict, a bounded
-watcher instead of hand-polling, first runs done right, and MERGED, SHIPPED
-and DONE kept apart. ---
+---
+description: Ship a committed change and prove where it got to. Gates green first, conflict check, never push over a running verdict, a bounded watcher instead of hand-polling, first runs done right, and MERGED, SHIPPED and DONE kept apart.
+---
 
 # /ship-and-verify
 

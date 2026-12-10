@@ -1,6 +1,6 @@
---- description: The lane prompt skeleton. Paste-ready hard rules,
-pre-approved permissions, ownership, model choice, gate scope and a
-digest-first report, for spawning one builder or recon agent. ---
+---
+description: The lane prompt skeleton. Paste-ready hard rules, pre-approved permissions, ownership, model choice, gate scope and a digest-first report, for spawning one builder or recon agent.
+---
 
 # /lane
 

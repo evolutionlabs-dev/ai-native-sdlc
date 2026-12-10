@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 import json
 
-from conftest import git, make_repo, run_adopt, run_module
+from conftest import PY, git, make_repo, run_adopt, run_module
 
 
 def tree(root):
@@ -25,11 +25,11 @@ def test_adopt_py_repo(py_repo):
     cp = run_adopt(py_repo, "--yes")
     assert cp.returncode == 0, cp.stdout + cp.stderr
     agents = (py_repo / "AGENTS.md").read_text()
-    assert "{{" not in agents and "Run `python -m pytest`" in agents
+    assert "{{" not in agents and f"Run `{PY} -m pytest`" in agents
     assert "**Run the tests** (binding)." in agents and "Why: A run that collected zero tests" in agents
     assert (py_repo / "CLAUDE.md").read_text().startswith("Read AGENTS.md")
     rec = json.loads((py_repo / ".sdlc/edition.json").read_text())
-    assert rec["inferred"]["test_command"]["value"] == "python -m pytest"
+    assert rec["inferred"]["test_command"]["value"] == f"{PY} -m pytest"
     assert rec["inferred"]["project_root"]["value"] == "."
     assert set(rec["files"]) == {"AGENTS.md", "CLAUDE.md"} and "uplink" in rec["rules"]["keep"]
     assert "verdict: clear (not enforced: no hook or CI calls this gate)" in cp.stdout

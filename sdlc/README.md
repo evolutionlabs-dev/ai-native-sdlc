@@ -4,7 +4,7 @@ Six small tools that make the method run. Python 3.9 or newer, standard library 
 
 ## Two ways in
 
-- **Prose:** `./install.sh <repo>` copies the core brief (AGENTS.md, CLAUDE.md), the three core routines and the kit's guides into `docs/ai-native-sdlc/`, fills the placeholders it can infer with confidence (each printed with its source), then lists every placeholder still to fill. `--with done,fleet` or `--all` adds modules: each brief goes to `docs/ai-native-sdlc/modules/<name>.md`, and the installer rewrites only the managed block in AGENTS.md that lists them. `--list-modules` says what each adds. `--hook` writes a pre-push hook that runs your test command and needs no kit. The routines go to `.claude/commands/` unless you pass `--commands-dir <dir>`. You edit the copies.
+- **Prose:** `./install.sh <repo>` copies the core brief (AGENTS.md, CLAUDE.md), the three core routines and the kit's guides into `docs/ai-native-sdlc/`, fills the placeholders it can infer with confidence (each printed with its source), then lists every placeholder still to fill. `--with done,fleet` or `--all` adds modules: each brief goes to `docs/ai-native-sdlc/modules/<name>.md`, and the installer rewrites only the managed block in AGENTS.md that lists them. `--list-modules` says what each adds. Every core install also writes a commented starter `.sdlc/stop-paths` (only when absent) and copies the digest to `.sdlc/digest.py`. `--hook` writes a pre-push hook that needs no kit: it blocks a commit in a stop class (a `Stop-Class:` trailer, or a path in `.sdlc/stop-paths`) with no `Approved-by:` trailer, then runs your test command on the tip. `--codeowners @you` prints CODEOWNERS lines for the stop paths and writes nothing. The routines go to `.claude/commands/` unless you pass `--commands-dir <dir>`. You edit the copies.
 - **Tools:** `python3 adopt.py <repo>` infers your repository and renders a one-page AGENTS.md from rules kept as data. You change it through an overlay, never by hand.
 
 Both write AGENTS.md, so pick one owner for it. If AGENTS.md already exists, adopt.py never overwrites it: it writes `AGENTS.md.sdlc-proposed` beside it, and the doctor reads breach until a person merges the two.
@@ -45,7 +45,9 @@ Your overlay adds rules (new id), replaces rules (same id) and drops rules (`dro
 | `proposed` | nothing waiting | a `.sdlc-proposed` file waits for a person | cannot-measure: the target is not a directory |
 | `ratchet:*` | each other class at or under its floor | a class grew | cannot-measure: detector changed, could not read, or zero with nothing scanned |
 | `tests` | a test command was found (the gate runs it and reads its exit code) | the gate's test run exited non-zero | cannot-measure: no test command, or it could not start, timed out, or collected no tests |
-| `push_gate` | a pre-push hook or CI step runs the gate | CI exists but nothing runs the gate | skipped: no CI and no hook. Reported, never counted by the gate it describes |
+| `push_gate` | a pre-push hook or CI step runs the gate (the kit's own hook counts) | CI exists but nothing runs the gate | skipped: no CI and no hook. Reported, never counted by the gate it describes |
+
+On a prose install (`AGENTS.md` present, no `.sdlc/edition.json`), `edition`, `boot_size`, `rule_anchors` and `ratchet` read "skipped: prose install (these read the adopt path's records)"; `boot_size` and `ratchet` are read again once `.sdlc/ratchet.json` exists. The verdict rests on what was counted, and nothing counted is still cannot-measure.
 
 When `push_gate` is not clear, a clear verdict prints as "clear (not enforced: no hook or CI calls this gate)".
 
@@ -65,15 +67,17 @@ Token counts are an estimate (characters divided by four) and are labelled so. N
 
 ## digest
 
-`python3 -m sdlc digest <repo> [--since REF] [--stop-paths GLOB,...] [--branch NAME]`. The human's view of what landed. It lists the commits on the default branch since REF (default: the last 24 hours), one line each (short sha, subject, author), grouped by author. At the top, "Needs you" lists every commit carrying a `Stop-Class:` trailer and every commit touching a path that matches a stop path glob; then "Landed on green" lists the rest, with the counts. Stop paths come from `--stop-paths` or from `stop_paths:` in `.sdlc/overlay.yaml`:
+`python3 .sdlc/digest.py [--since REF] [--stop-paths GLOB,...] [--branch NAME]` from the root of a repository the installer set up, or `python3 -m sdlc digest <repo> ...` from the kit: the same file. It is self-contained (standard library only, no import from this package), so the installed copy runs with no kit and no pip. The human's view of what landed: the commits on the default branch since REF (default: the last 24 hours), in three sections:
 
-```yaml
-stop_paths:
-  - "billing/**"
-  - "**/migrations/**"
-```
+- **Needs you:** a commit in a stop class (a `Stop-Class:` trailer, or touching a stop path) with no `Approved-by:` trailer.
+- **Approved:** a commit in a stop class with an `Approved-by:` trailer, and who approved it.
+- **Landed (not re-verified here):** the rest, grouped by author, with the counts. The digest does not re-run any gate, so it never calls a commit green.
 
-`*` matches within one folder, `**` across folders, and a glob with no `/` also matches a file name anywhere. Exit 0 clear (nothing needs you), 1 breach (something does), 2 cannot-measure (no git, not a repository, no default branch, a bad REF, or an unreadable overlay). Read-only; git is called only with local, read-only subcommands. It does not re-run the gate, and the review load it saves is unmeasured. The coordinator's end-of-day routine runs it.
+Stop paths come from `.sdlc/stop-paths` (one glob per line, `#` for comments), plus `stop_paths:` in `.sdlc/overlay.yaml`, plus `--stop-paths`. They match as the pre-push hook matches them: fnmatch, case-sensitive, where `*` also matches `/` (so `billing/*` covers `billing/x/y.py`); a trailing `/` means the whole folder. The pre-push hook reads only `.sdlc/stop-paths`, so put a glob there when a push should stop on it.
+
+`--since` must be a commit on the branch's first-parent chain. A commit that reached the branch through a merge gets a message saying so, naming the merge to pass instead.
+
+Exit 0 clear (nothing needs you), 1 breach (something does), 2 cannot-measure (no git, not a repository, no default branch, a bad or off-chain REF, or a stop-paths source it cannot read). Read-only; git is called only with local, read-only subcommands. Review load saved by this digest: unmeasured. The coordinator's end-of-day routine runs it.
 
 ## infer
 

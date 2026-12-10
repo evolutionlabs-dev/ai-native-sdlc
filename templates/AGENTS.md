@@ -8,14 +8,14 @@ context is compacted, without noticing. So it knows only what is written down:
 this file, the issues, pull requests and commit history. Read it as notes for
 a capable new hire who forgets everything at the end of the shift.
 
-> **How to read this file.** Every rule has a **Layer:** line and a one-line
-  why.
+> **How to read this file.** Every rule has a **Layer:** line and a
+> one-line why.
 > - **invariant**: true of any fleet of stateless AI workers, because AI
-  forgets, keeps moving forward, and can confabulate.
+>   forgets, keeps moving forward, and can confabulate.
 > - **contract**: what your team must provide, whatever its tools.
 > - **binding**: today's tool. Swap it freely; keep the contract it serves.
-> - **capability (re-measure each model generation)**: an assumption about
-  current models.
+> - **capability (re-measure each model generation)**: an assumption
+>   about current models.
 
 This is the core, for a team running one agent or a few; modules add the rest.
 The **standing orders** are your team's dated, written rulings; the overlay at
@@ -136,8 +136,10 @@ Analyze, design, build, test and commit run freely. Pushing follows a rule:
   ones.
 - **Five stop classes wait for a human yes, per push:** customer-facing sends;
   money; secrets (creating, rotating, exposing); deletions or history
-  rewrites; public surfaces. Your overlay may add more, or ask for a human on
-  every push: a stricter setting, not the default.
+  rewrites; public surfaces. Mark one with a `Stop-Class:` trailer, or list
+  its paths in `.sdlc/stop-paths`; the hook blocks it until the human adds
+  `Approved-by:`. That stops mistakes; CODEOWNERS enforces it on a server.
+  Your overlay may add classes or ask for a human on every push.
 - **A plain "hold" from the human stops every push** until lifted. **The
   brake**, a switch outside the agents' reach, stops scheduled work and
   restores exactly what it stopped. The brake is a contract; its mechanism is
@@ -146,7 +148,7 @@ Analyze, design, build, test and commit run freely. Pushing follows a rule:
   human.
 
 The human sees stop-class pushes plus a daily digest of what landed, made by
-`python3 -m sdlc digest` or by hand (see `/end-of-day`).
+`python3 .sdlc/digest.py` (see `/end-of-day`).
 
 ## Three States: Gauges Never Hide a Failure
 **Layer:** invariant

@@ -151,12 +151,14 @@ def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: 
           "`docs/ai-native-sdlc/modules/done.md` once installed.\n<!-- sdlc:modules:end -->\n\n"
           "## Closing Note\n\nDone.\n")
     for r in CORE_ROUTINES:
-        write(root, f"templates/.claude/commands/{r}.md", f"# {r}\n\nWork on " + ph("DEFAULT_BRANCH") + ".\n")
+        write(root, f"templates/.claude/commands/{r}.md",
+              f"---\ndescription: the {r} routine.\n---\n\n# {r}\n\nWork on " + ph("DEFAULT_BRANCH") + ".\n")
     for mod, body in MODULE_BODIES.items():
         write(root, f"templates/modules/{mod}/brief.md", module_brief(mod, body))
     for mod, routines in MODULE_ROUTINES.items():
         for r in routines:
-            write(root, f"templates/modules/{mod}/commands/{r}.md", f"# {r}\n\nOn " + ph("DEFAULT_BRANCH") + ".\n")
+            write(root, f"templates/modules/{mod}/commands/{r}.md",
+                  f"---\ndescription: the {r} routine.\n---\n\n# {r}\n\nOn " + ph("DEFAULT_BRANCH") + ".\n")
     write(root, "docs/getting-started.md",
           "# Getting started\n\nThe kit has seven routines: three core routines and four module routines.\n\n"
           "| Placeholder | Meaning | Needed by |\n|---|---|---|\n"
@@ -907,3 +909,18 @@ def test_wrap_breaches_on_a_long_prose_line_only(good: Path):
 def test_wrap_with_no_templates_markdown_is_cannot_measure(tmp_path: Path):
     write(tmp_path, "templates/notes.txt", "not markdown\n")
     assert result(tmp_path, "wrap").status == "CANNOT-MEASURE"
+
+
+def test_wrap_breaches_when_a_blockquote_line_loses_its_marker(good: Path):
+    write(good, "templates/quote.md", "# Q\n\n> a quoted line that was rewrapped\n  and lost its marker\n")
+    r = result(good, "wrap")
+    assert r.status == "BREACH"
+    assert any("blockquote" in d for d in r.details)
+
+
+def test_routines_breaches_when_front_matter_is_folded_into_prose(good: Path):
+    write(good, "templates/.claude/commands/lane.md",
+          "--- description: the lane routine, rewrapped into\nprose. ---\n\n# lane\n")
+    r = result(good, "routines")
+    assert r.status == "BREACH"
+    assert any("front matter" in d for d in r.details)

@@ -32,16 +32,18 @@ Added:
   confidence, only in files it is newly writing, and prints each value
   with its source. A default install leaves three placeholders or fewer.
   `--no-infer` skips it.
-- **`install.sh --hook`.** Writes a pre-push hook that runs your test
-  command and blocks the push on breach and on cannot-measure. It needs
-  no kit and no pip, and it refuses to replace a hook that exists. The
-  core push gate is enforced out of the box, for anyone who asks.
-- **`python3 -m sdlc digest <repo> [--since REF]`.** The human's daily
-  view: what landed on the default branch, one line per commit, grouped
-  by author. Commits with a `Stop-Class:` trailer, or
-  touching a `stop_paths` glob in `.sdlc/overlay.yaml`, come first. The
-  `end-of-day` routine runs it. Its effect on review load is not
-  measured.
+- **`install.sh --hook`.** Writes a pre-push hook, plain `sh`, no kit
+  and no pip. It blocks a push that carries a stop-class commit (a
+  `Stop-Class:` trailer, or a path in `.sdlc/stop-paths`) until a human
+  adds `Approved-by:`, then runs your test command and blocks on breach
+  and on cannot-measure. It stops mistakes, not a determined agent; the
+  guide gives the server-side recipe (a required check, CODEOWNERS from
+  the same paths), and `--codeowners @you` prints the lines.
+- **The digest, installed.** `python3 .sdlc/digest.py [--since REF]` in
+  your repository (or `python3 -m sdlc digest <repo>` from the kit) is
+  the human's daily view: "Needs you", then "Approved", then "Landed (not
+  re-verified here)". The `end-of-day` routine runs it. Its effect on
+  review load is not measured.
 - **The core-size gate.** `kit_check` fails if the core brief passes 10
   KB or 6 distinct placeholders, and any template line passes 80
   characters, so the size cannot be met by widening the wrap. A new rule goes to a module unless it

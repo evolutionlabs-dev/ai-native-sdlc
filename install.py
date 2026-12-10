@@ -8,6 +8,7 @@
     ./install.sh --list-modules                     # what each module adds
     ./install.sh <target-repo> --hook               # write a pre-push hook
     ./install.sh <target-repo> --check              # write nothing; fail while placeholders remain
+    ./install.sh <target-repo> --codeowners @you    # write nothing; print CODEOWNERS lines
     ./install.sh <target-repo> --commands-dir <dir> # routines where another tool looks
     ./install.sh <target-repo> --force              # overwrite files that differ
 
@@ -22,6 +23,17 @@ What it copies, found by glob so new files need no code change:
   with --with NAME or --all:
   templates/modules/NAME/brief.md  -> <target>/docs/ai-native-sdlc/modules/NAME.md
   templates/modules/NAME/commands/*.md -> <target>/<commands-dir>/
+  and on every core install:
+  (a commented starter)            -> <target>/.sdlc/stop-paths  (only when
+                                      absent; never overwritten, even with
+                                      --force: the stop paths are yours)
+  sdlc/digest.py                   -> <target>/.sdlc/digest.py  (run it as
+                                      `python3 .sdlc/digest.py [--since REF]`
+                                      from the target's root; stdlib only)
+
+.sdlc/digest.py carries a stamp line with the sha256 of the kit's file. A
+copy that still matches its stamp is the kit's, and a newer kit updates it;
+an edited copy is yours, kept and reported, unless --force is given.
 
 Modules block: AGENTS.md holds a block between <!-- sdlc:modules:begin -->
 and <!-- sdlc:modules:end -->. The installer rewrites only the text between
@@ -35,11 +47,26 @@ found with confidence, and only in files it is writing now. It never edits an
 existing file to fill a value. Each value is printed with its source.
 --no-infer turns this off.
 
-Hook: --hook writes a pre-push hook (POSIX sh, mode 0755) that runs the test
-command and blocks the push when the tests fail (breach) and when the command
-cannot run or the tree is not quiet (cannot-measure). The hook needs no kit
-and no pip. It refuses when a pre-push hook already exists, and when no test
-command is known (pass --test-command).
+Hook: --hook writes a pre-push hook (POSIX sh, mode 0755). The hook needs
+no kit and no pip. Cheapest check first:
+  1. Stop classes. Each commit the push sends (remote..local, or every commit
+     on no remote ref for a new branch) that carries a Stop-Class: trailer or
+     touches a glob in .sdlc/stop-paths needs an Approved-by: trailer, or
+     SDLC_APPROVED=<name> set for that one push. Otherwise the push is
+     blocked as "needs you", naming each commit and why.
+  2. The test command, on the tip only, on a quiet tree. It blocks when the
+     tests fail (breach) and when the command cannot run, the tree is not
+     quiet, or the commit pushed is not the one checked out (cannot-measure).
+This stops mistakes, not a determined agent (an agent can write the trailer
+or pass --no-verify): back it with CODEOWNERS and branch protection.
+--hook refuses when a pre-push hook the kit did not write already exists,
+and when no test command is known (pass --test-command). A hook the kit wrote
+(it carries the kit's marker line, or is byte-identical to an earlier kit
+hook) is upgraded, keeping its TEST_CMD unless --test-command is given.
+
+--codeowners @HANDLE writes nothing. It prints a CODEOWNERS line for each
+active glob in .sdlc/stop-paths (billing/* becomes /billing/), for the
+server-side half: code-owner review plus branch protection.
 
 It reads only the folders beside this file and makes no network call.
 Re-running with no changes writes nothing and says so. A file that differs
@@ -71,9 +98,9 @@ sdlc/README.md. Both write AGENTS.md, so pick one owner for that file.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 import textwrap
@@ -96,6 +123,39 @@ BLOCK_RE = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), re.S)
 # Placeholder -> the sdlc.infer key that can fill it.
 INFERABLE = {"PROJECT_NAME": "project_name", "DEFAULT_BRANCH": "default_branch", "TEST_CMD": "test_command"}
 TEMPLATE_KINDS = ("template", "module")
+STOP_PATHS_REL = ".sdlc/stop-paths"
+DIGEST_REL = ".sdlc/digest.py"
+KIT_DIGEST = HERE / "sdlc" / "digest.py"
+# The second line of an installed digest.py: the sha256 of the kit's file.
+# While the rest of the file still hashes to it, the copy is the kit's, and
+# a newer kit updates it; once edited, it is yours and is kept.
+COPY_STAMP = "# ai-native-sdlc-kit copy sha256={}: install.sh updates this file while it is unchanged."
+COPY_STAMP_RE = re.compile(r"^# ai-native-sdlc-kit copy sha256=([0-9a-f]{64}):.*\n", re.M)
+STOP_PATHS_STARTER = """\
+# Stop paths: a change under one of these paths needs a person.
+#
+# One glob per line; a line starting with # is a comment. A glob matches
+# the path from the repository root, and * also matches /, so billing/*
+# covers billing/x/y.py. A trailing / means the whole folder.
+#
+# Two tools read this file:
+#   - the pre-push hook (install.sh --hook) blocks a push that sends a
+#     commit touching one of these paths with no Approved-by: trailer;
+#   - the digest (python3 .sdlc/digest.py) lists such commits under
+#     "Needs you".
+# For the server's side, `install.sh <repo> --codeowners @you` prints a
+# CODEOWNERS line for each glob. Commit this file.
+#
+# Uncomment the lines that apply, or add your own:
+# billing/*
+# migrations/*
+# .github/workflows/*
+# docs/public/*
+"""
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 # ---------------------------------------------------------------- the kit
@@ -209,13 +269,6 @@ def _confident(key: str, value) -> str:
     return ""
 
 
-def _python_on_path(cmd: str) -> tuple[str, str]:
-    """Use python3 for a 'python ...' command when only python3 is on PATH."""
-    if re.match(r"^python(\s|$)", cmd) and shutil.which("python") is None and shutil.which("python3"):
-        return "python3" + cmd[len("python"):], " (python3: no python on PATH)"
-    return cmd, ""
-
-
 def infer_values(target: Path, enabled: bool = True, test_command: str | None = None):
     """(values to fill, report rows (placeholder, value or None, source or reason), note)."""
     values: dict[str, str] = {}
@@ -246,11 +299,8 @@ def infer_values(target: Path, enabled: bool = True, test_command: str | None = 
         if why:
             rows.append((ph, None, why + "; fill it yourself"))
             continue
-        value, extra = v.value, ""
-        if key == "test_command":
-            value, extra = _python_on_path(value)
-        values[ph] = value
-        rows.append((ph, value, v.source + extra))
+        values[ph] = v.value  # infer already chose python or python3 by PATH
+        rows.append((ph, v.value, v.source))
     return values, rows, note
 
 
@@ -377,17 +427,76 @@ def installed_template_rels(target: Path, templates: Path, docs: Path, cdir: str
     return out
 
 
+def _install_stop_paths(target: Path, result: dict) -> None:
+    """Write the starter .sdlc/stop-paths when absent. Never overwrites, even with --force."""
+    dest = target / STOP_PATHS_REL
+    if dest.exists():
+        try:
+            same = dest.read_text(encoding="utf-8") == STOP_PATHS_STARTER
+        except (OSError, UnicodeDecodeError):
+            same = False
+        result["unchanged" if same else "yours"].append(STOP_PATHS_REL)
+        return
+    _write(dest, STOP_PATHS_STARTER)
+    result["written"].append(STOP_PATHS_REL)
+
+
+def stamped_copy(source: bytes) -> bytes:
+    """The kit's digest.py as installed: its first line, the copy stamp, then the rest."""
+    first, nl, rest = source.partition(b"\n")
+    stamp = COPY_STAMP.format(_sha256(source)).encode("utf-8")
+    return first + nl + stamp + b"\n" + rest
+
+
+def untouched_copy(installed: bytes) -> bool:
+    """True when an installed copy still hashes to its own stamp (a kit copy nobody edited)."""
+    text = installed.decode("utf-8", errors="replace")
+    m = COPY_STAMP_RE.search(text)
+    if not m:
+        return False
+    return _sha256((text[:m.start()] + text[m.end():]).encode("utf-8")) == m.group(1)
+
+
+def _install_digest(target: Path, result: dict, force: bool, kit_digest: Path) -> None:
+    """Copy the kit's digest.py to .sdlc/digest.py: written when absent, updated
+    when it is an unedited older kit copy, kept when edited (unless force)."""
+    if not kit_digest.is_file():
+        result["notes"].append(f"{DIGEST_REL} not installed: this kit has no sdlc/digest.py")
+        return
+    new = stamped_copy(kit_digest.read_bytes())
+    dest = target / DIGEST_REL
+    if dest.exists():
+        old = dest.read_bytes() if dest.is_file() else b""
+        if old == new:
+            result["unchanged"].append(DIGEST_REL)
+            return
+        if dest.is_file() and untouched_copy(old):
+            result["updated"].append(DIGEST_REL)
+        elif not force or not dest.is_file():
+            result["kept"].append(DIGEST_REL)
+            return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".sdlc-tmp")
+    tmp.write_bytes(new)
+    tmp.replace(dest)
+    if DIGEST_REL not in result["updated"]:
+        result["written"].append(DIGEST_REL)
+
+
 def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs: Path = DOCS,
             commands_dir: str = DEFAULT_COMMANDS_DIR, with_modules: tuple = (),
-            values: dict | None = None) -> dict:
-    """Copy the core, the named modules and the guides into target.
+            values: dict | None = None, kit_digest: Path = KIT_DIGEST) -> dict:
+    """Copy the core, the named modules and the guides into target, plus the
+    starter .sdlc/stop-paths (only when absent) and .sdlc/digest.py.
 
-    Returns {'written', 'unchanged', 'kept', 'renamed', 'unfilled', 'block'}
-    (paths relative to the target), plus 'note' and 'code' when nothing was
-    installed. `values` fills placeholders, only in files written now.
+    Returns {'written', 'unchanged', 'kept', 'renamed', 'unfilled', 'block',
+    'updated', 'yours', 'notes'} (paths relative to the target), plus 'note'
+    and 'code' when nothing was installed. `values` fills placeholders, only
+    in files written now.
     """
     values = values or {}
-    result = {"written": [], "unchanged": [], "kept": [], "renamed": [], "unfilled": {}, "block": ""}
+    result = {"written": [], "unchanged": [], "kept": [], "renamed": [], "unfilled": {}, "block": "",
+              "updated": [], "yours": [], "notes": []}
     missing = []
     if not template_files(templates):
         missing.append(f"no templates found under {templates}")
@@ -430,7 +539,9 @@ def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs
                 continue
         _write(dest, text)
         result["written"].append(rel)
-    shipped = {PurePosixPath(rel).name for _, rel, kind in files if kind in TEMPLATE_KINDS}
+    _install_stop_paths(target, result)
+    _install_digest(target, result, force, kit_digest)
+    shipped ={PurePosixPath(rel).name for _, rel, kind in files if kind in TEMPLATE_KINDS}
     for old, new in RENAMED.items():
         old_rel, new_rel = _in_commands(cdir, old), _in_commands(cdir, new)
         if (target / old_rel).exists() and new in shipped:
@@ -461,23 +572,147 @@ def check(target: Path, templates: Path = TEMPLATES, docs: Path = DOCS,
 
 # ---------------------------------------------------------------- hook
 
+HOOK_MARKER = "# ai-native-sdlc-kit: pre-push hook"
+# sha256 of each earlier kit hook, with its TEST_CMD= line put back to the
+# template's, so an untouched hook from an older kit is upgraded on --hook.
+PREVIOUS_HOOKS = {
+    "d8166cdb9a33c5f44b2ba4346ef8a069e69293e4c1f100ae9b4c71fda8f62656",  # 3.0 round 3: tests only
+}
+
 HOOK = r"""#!/bin/sh
-# pre-push hook written by the AI-Native SDLC Kit installer (install.sh --hook).
+# ai-native-sdlc-kit: pre-push hook
+# Written by the AI-Native SDLC Kit (install.sh --hook). While the line
+# above is here, install.sh --hook replaces this file with the kit's newest
+# hook, keeping TEST_CMD. Delete that line to make the file yours.
 #
-# The core push gate: your test command passes on a quiet tree. This hook
-# needs no kit and no pip. It blocks the push on breach (the tests fail) and
-# on cannot-measure (the command cannot run, the tree is not quiet, or the
-# commit pushed is not the one checked out). To change the command, edit
-# TEST_CMD below.
+# It needs no kit and no pip. Two checks, cheapest first:
+#
+# 1. Stop classes. Every commit this push sends (remote..local, or, for a
+#    new branch, every commit on no remote ref) that carries a Stop-Class:
+#    trailer, or touches a path matching a glob in .sdlc/stop-paths, needs a
+#    person: an Approved-by: trailer on the commit, or SDLC_APPROVED=<name>
+#    set for this one push. Otherwise the push is blocked as "needs you".
+#    This stops mistakes, not a determined agent: an agent can write the
+#    trailer, or push with --no-verify. Back it with CODEOWNERS and branch
+#    protection on the server.
+# 2. The core push gate: your test command passes on a quiet tree. It tests
+#    the tip only (the checked-out commit), not each commit pushed. It
+#    blocks on breach (the tests fail) and on cannot-measure (the command
+#    cannot run, the tree is not quiet, or the commit pushed is not the one
+#    checked out). To change the command, edit TEST_CMD below.
 TEST_CMD=@TEST_CMD@
+STOP_PATHS=.sdlc/stop-paths
+GUIDE=docs/ai-native-sdlc/getting-started.md
 
 say() { printf 'pre-push: %s\n' "$*" >&2; }
+zero() { case "$1" in *[!0]*) return 1 ;; *) return 0 ;; esac; }
 
 top=$(git rev-parse --show-toplevel 2>/dev/null) || {
-  say "cannot-measure: not inside a git work tree, so nothing was tested. Push blocked."
+  say "cannot-measure: not inside a git work tree, so nothing was checked. Push blocked."
   exit 1
 }
 cd "$top" || exit 1
+
+refs=$(cat)
+
+# trailer SHA KEY: the values of the KEY: trailers on commit SHA, one a line.
+trailer() {
+  v=$(git log -1 --format="%(trailers:key=$2,valueonly)" "$1" 2>/dev/null) || v='%(trailers'
+  case "$v" in
+    *'%(trailers'*)  # an old git without trailer keys: read the message
+      v=$(git log -1 --format=%B "$1" | grep -i "^$2:" | sed 's/^[^:]*:[[:space:]]*//') ;;
+  esac
+  printf '%s\n' "$v" | sed '/^[[:space:]]*$/d'
+}
+
+# The globs in .sdlc/stop-paths: comments and blank lines dropped, a
+# leading / dropped, a trailing / read as the whole folder. In a case
+# pattern * also matches /, so billing/* covers billing/x/y.py.
+globs=""
+if [ -f "$STOP_PATHS" ]; then
+  globs=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' \
+              -e 's#^/##' -e 's#/$#/*#' "$STOP_PATHS")
+fi
+
+# first_glob PATH: the first glob that matches PATH, or nothing.
+first_glob() {
+  printf '%s\n' "$globs" | while IFS= read -r g; do
+    case "$1" in
+      $g) printf '%s' "$g"; break ;;
+    esac
+  done
+}
+
+# stop_path_hit SHA: "touches PATH (stop path GLOB)" for the first match.
+stop_path_hit() {
+  [ -n "$globs" ] || return 0
+  git -c core.quotepath=off diff-tree --no-commit-id --name-only -r --root --cc "$1" 2>/dev/null |
+  while IFS= read -r f; do
+    hit=$(first_glob "$f")
+    if [ -n "$hit" ]; then
+      printf 'touches %s (stop path %s)\n' "$f" "$hit"
+      break
+    fi
+  done
+}
+
+needs=""
+by_trailer=0
+by_env=0
+seen=" "
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "$local_sha" ] || continue
+  zero "$local_sha" && continue  # a deletion: nothing to check
+  git rev-parse --verify -q "$local_sha^{commit}" >/dev/null || continue
+  if [ -n "$remote_sha" ] && ! zero "$remote_sha" &&
+     git rev-parse --verify -q "$remote_sha^{commit}" >/dev/null; then
+    set -- "$remote_sha..$local_sha"
+  else
+    set -- "$local_sha" --not --remotes  # a new branch: what no remote has
+  fi
+  if ! list=$(git rev-list "$@"); then
+    say "cannot-measure: could not list the commits in $local_ref, so no stop class was checked. Push blocked."
+    exit 1
+  fi
+  for c in $list; do
+    case "$seen" in *" $c "*) continue ;; esac
+    seen="$seen$c "
+    why=$(trailer "$c" Stop-Class | tr '\n' ',' | sed -e 's/,$//' -e 's/,/, /g')
+    if [ -n "$why" ]; then
+      why="Stop-Class: $why"
+    else
+      why=$(stop_path_hit "$c")
+    fi
+    [ -n "$why" ] || continue
+    if [ -n "$(trailer "$c" Approved-by)" ]; then
+      by_trailer=$((by_trailer + 1))
+    elif [ -n "${SDLC_APPROVED:-}" ]; then
+      by_env=$((by_env + 1))
+    else
+      needs="$needs$(git log -1 --format='%h %s' "$c")  ($why)
+"
+    fi
+  done
+done <<EOF
+$refs
+EOF
+
+if [ -n "$needs" ]; then
+  say "needs you: these commits are in a stop class and carry no Approved-by: trailer. Push blocked."
+  printf '%s' "$needs" | while IFS= read -r line; do say "  $line"; done
+  say "A person approves in one of two ways:"
+  say "  1. add the trailer to each commit, e.g. for the last one:"
+  say "       git commit --amend --trailer 'Approved-by: <name>'"
+  say "  2. or approve this one push: SDLC_APPROVED='<name>' git push"
+  say "This stops mistakes, not a determined agent: back it with CODEOWNERS and branch protection ($GUIDE)."
+  exit 1
+fi
+if [ "$by_trailer" -gt 0 ]; then
+  say "stop classes: $by_trailer commit(s) approved by an Approved-by: trailer."
+fi
+if [ "$by_env" -gt 0 ]; then
+  say "stop classes: $by_env commit(s) approved for this push by SDLC_APPROVED=$SDLC_APPROVED."
+fi
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   say "cannot-measure: the tree is not quiet (uncommitted changes), so the tests would not see what you push. Commit or stash, then push again. Push blocked."
@@ -486,16 +721,16 @@ fi
 
 head=$(git rev-parse --verify -q 'HEAD^{commit}')
 while read -r local_ref local_sha remote_ref remote_sha; do
-  case "$local_sha" in
-    *[!0]*) ;;
-    *) continue ;;  # a deletion: nothing to test
-  esac
+  [ -n "$local_sha" ] || continue
+  zero "$local_sha" && continue  # a deletion: nothing to test
   sha=$(git rev-parse --verify -q "$local_sha^{commit}") || continue
   if [ "$sha" != "$head" ]; then
     say "cannot-measure: $local_ref is not the checked-out commit, so the tests here would not test it. Check it out, then push again. Push blocked."
     exit 1
   fi
-done
+done <<EOF
+$refs
+EOF
 
 first=${TEST_CMD%% *}
 case "$first" in
@@ -512,7 +747,7 @@ case "$first" in
     ;;
 esac
 
-say "running: $TEST_CMD"
+say "running: $TEST_CMD (on the tip only, the checked-out commit)"
 sh -c "$TEST_CMD" </dev/null
 code=$?
 if [ "$code" -eq 0 ]; then
@@ -534,6 +769,7 @@ esac
 say "breach: the tests failed (exit $code). Fix them, commit, then push again. Push blocked."
 exit 1
 """
+TEST_CMD_LINE_RE = re.compile(r"^TEST_CMD=.*$", re.M)
 
 
 def _sh_quote(s: str) -> str:
@@ -557,31 +793,130 @@ def hook_path(target: Path) -> tuple[Path | None, str]:
     return (p if p.is_absolute() else Path(target) / p), ""
 
 
-def write_hook(target: Path, test_command: str | None, why_none: str = "") -> tuple[int, str]:
-    """(exit code, message). Never overwrites a hook."""
-    if not test_command:
+def _hook_sha(text: str) -> str:
+    """sha256 of a hook with its TEST_CMD= line put back to the template's."""
+    return _sha256(TEST_CMD_LINE_RE.sub("TEST_CMD=@TEST_CMD@", text, count=1).encode("utf-8"))
+
+
+def kit_hook(text: str) -> bool:
+    """True when the kit wrote this hook: it carries the marker line, or it
+    is byte for byte an earlier kit hook (whatever its TEST_CMD)."""
+    return HOOK_MARKER in text.splitlines() or _hook_sha(text) in PREVIOUS_HOOKS
+
+
+def _hook_test_line(text: str) -> str | None:
+    """The value of a hook's TEST_CMD= line, verbatim (still shell-quoted), or None."""
+    m = TEST_CMD_LINE_RE.search(text)
+    return m.group(0)[len("TEST_CMD="):] if m else None
+
+
+def _shown(path: Path, target: Path) -> Path:
+    for base in (Path(target), Path(target).resolve()):
+        try:
+            return path.relative_to(base)
+        except ValueError:
+            continue
+    return path
+
+
+def write_hook(target: Path, test_command: str | None, why_none: str = "",
+               explicit: bool = False) -> tuple[int, str]:
+    """(exit code, message). Never overwrites a hook the kit did not write.
+
+    A hook the kit wrote (it carries the marker line, or it is byte-identical
+    to an earlier kit hook) is upgraded. The upgrade keeps the hook's own
+    TEST_CMD line unless --test-command was given (explicit).
+    """
+    path, why = hook_path(target)
+    if path is None:
+        return 1, f"hook refused: {why}. No hook was written."
+    old = None
+    if path.exists() or path.is_symlink():
+        try:
+            old = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else None
+        except (OSError, UnicodeDecodeError):
+            old = None
+        if old is None or not kit_hook(old):
+            return 1, (f"hook refused: {path} already exists and the kit did not write it, so the "
+                       "installer leaves it alone. Call your test command from it yourself, or move it "
+                       "aside and run --hook again. No hook was written.")
+    kept = _hook_test_line(old) if old is not None and not explicit else None
+    if kept:
+        text, cmd_shown = HOOK.replace("@TEST_CMD@", kept), kept
+    elif test_command:
+        text, cmd_shown = hook_script(test_command), f"`{test_command}`"
+    else:
         return 1, ("hook refused: no test command is known"
                    + (f" ({why_none})" if why_none else "")
                    + ". A hook with nothing to run would pass every push. Pass --test-command 'CMD'. "
                    "No hook was written.")
-    path, why = hook_path(target)
-    if path is None:
-        return 1, f"hook refused: {why}. No hook was written."
-    if path.exists() or path.is_symlink():
-        return 1, (f"hook refused: {path} already exists, and the installer never overwrites a hook. "
-                   "Remove it or call the test command from it yourself. No hook was written.")
+    shown = _shown(path, target)
+    if old == text:
+        return 0, f"hook: {shown} is already the kit's current hook; unchanged."
     path.parent.mkdir(parents=True, exist_ok=True)
-    _write(path, hook_script(test_command))
+    _write(path, text)
     os.chmod(path, 0o755)
-    shown = path
-    for base in (Path(target), Path(target).resolve()):
-        try:
-            shown = path.relative_to(base)
-            break
-        except ValueError:
+    verb = "upgraded" if old is not None else "wrote"
+    return 0, (f"hook: {verb} {shown} (mode 0755). Each push now checks stop classes first (a "
+               f"Stop-Class: trailer, or a path in {STOP_PATHS_REL}, needs an Approved-by: trailer or "
+               f"SDLC_APPROVED), then runs {cmd_shown} on the tip, and is blocked when it fails (breach) "
+               "or cannot run (cannot-measure).")
+
+
+# ---------------------------------------------------------------- CODEOWNERS
+
+def active_globs(text: str) -> list[str]:
+    """The globs in a stop-paths file, read as the hook reads them."""
+    out = []
+    for line in text.splitlines():
+        g = line.strip()
+        if not g or g.startswith("#"):
             continue
-    return 0, (f"hook: wrote {shown} (mode 0755). Each push now runs `{test_command}` and is blocked "
-               "when it fails (breach) or cannot run (cannot-measure).")
+        if g.startswith("/"):
+            g = g[1:]
+        if g.endswith("/"):
+            g += "*"
+        out.append(g)
+    return out
+
+
+def codeowners_line(glob: str) -> tuple[str, str]:
+    """(CODEOWNERS pattern, note). The note is '' when the pattern means the same paths."""
+    head, sep, tail = glob.rpartition("/")
+    if sep and tail in ("*", "**") and not re.search(r"[*?\[]", head):
+        return f"/{head}/", ""
+    if not re.search(r"[*?\[]", glob):
+        return f"/{glob}", ""
+    if "/" not in glob:
+        return glob, ""  # e.g. *.env: any depth in both
+    return f"/{glob}", "check by hand: in CODEOWNERS * stops at /"
+
+
+def codeowners(target: Path, owners: str) -> int:
+    """Print CODEOWNERS lines for the active globs in .sdlc/stop-paths. Writes nothing."""
+    path = Path(target) / STOP_PATHS_REL
+    if not path.is_file():
+        print(f"codeowners: cannot-measure: {path} does not exist; run the installer first, then "
+              "uncomment the globs that apply. Nothing printed.")
+        return 2
+    try:
+        globs = active_globs(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"codeowners: cannot-measure: {path} could not be read ({exc}). Nothing printed.")
+        return 2
+    if not globs:
+        print(f"codeowners: {STOP_PATHS_REL} has no active globs (every line is a comment or blank), so "
+              "there is nothing to print. Uncomment or add a glob, commit it, and run this again.")
+        return 0
+    print(f"# CODEOWNERS lines for the {len(globs)} stop path(s) in {STOP_PATHS_REL}. Printed, not written.")
+    print("# Add them to .github/CODEOWNERS (or CODEOWNERS), then turn on 'require review from code")
+    print(f"# owners' in branch protection. See {GUIDE}.")
+    for g in globs:
+        pattern, note = codeowners_line(g)
+        if note:
+            print(f"# {g}: {note}")
+        print(f"{pattern} {owners}")
+    return 0
 
 
 # ---------------------------------------------------------------- CLI
@@ -621,14 +956,21 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"where the routines go, relative to the target (default: {DEFAULT_COMMANDS_DIR})")
     ap.add_argument("--check", action="store_true",
                     help="write nothing; exit 1 while a placeholder is unfilled or the modules block is stale")
+    ap.add_argument("--codeowners", metavar="@HANDLE",
+                    help=f"write nothing; print CODEOWNERS lines for the active globs in {STOP_PATHS_REL}")
     args = ap.parse_args(argv)
 
     if args.list_modules:
         return list_modules()
     if args.target is None:
         ap.error("a target repository is required (or pass --list-modules)")
-    if args.check and (args.hook or args.with_modules or args.all):
-        ap.error("--check writes nothing, so it cannot be combined with --with, --all or --hook")
+    if (args.check or args.codeowners) and (args.hook or args.with_modules or args.all):
+        ap.error("--check and --codeowners write nothing, so they cannot be combined with --with, --all or --hook")
+    if args.check and args.codeowners:
+        ap.error("pass --check or --codeowners, not both")
+
+    if args.codeowners:
+        return codeowners(args.target, args.codeowners)
 
     if args.check:
         state, found, problems = check(args.target, commands_dir=args.commands_dir)
@@ -669,8 +1011,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  wrote      {w}")
     for s in r["unchanged"]:
         print(f"  unchanged  {s}")
+    for u in r["updated"]:
+        print(f"  updated    {u}  (an unedited copy from an older kit)")
     for k in r["kept"]:
         print(f"  kept       {k}  (yours differs; re-run with --force to overwrite)")
+    for y in r["yours"]:
+        print(f"  yours      {y}  (your stop paths; never overwritten, even with --force)")
+    for n in r["notes"]:
+        print(f"  note       {n}")
     for old, new in r["renamed"]:
         print(f"  note       {old} is now {new}; the old file was left in place")
     mods = installed_modules(target)
@@ -683,7 +1031,7 @@ def main(argv: list[str] | None = None) -> int:
               "Paste this where the brief lists its modules:\n")
         print(block_text(target))
         print()
-    print(f"install: {len(r['written'])} written, {len(r['unchanged'])} unchanged, "
+    print(f"install: {len(r['written']) + len(r['updated'])} written, {len(r['unchanged'])} unchanged, "
           f"{len(r['kept'])} kept (differs, no --force)")
     if r["unfilled"]:
         print(f"\n{len(r['unfilled'])} placeholders to fill (each is explained in the table in {GUIDE}):")
@@ -698,7 +1046,7 @@ def main(argv: list[str] | None = None) -> int:
         why = next((src for ph, v, src in rows if ph == "TEST_CMD" and v is None), "")
         if args.no_infer and not cmd:
             why = "--no-infer is set"
-        code, msg = write_hook(target, cmd, why)
+        code, msg = write_hook(target, cmd, why, explicit=bool(args.test_command))
         print("\n" + msg)
         return code
     return 0

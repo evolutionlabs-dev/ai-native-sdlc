@@ -3,6 +3,13 @@
 cannot-measure. A check that does not apply here reads skipped: it is
 reported with its reason and never counted as clear.
 
+A prose install (install.sh: AGENTS.md present, no .sdlc/edition.json)
+has none of the adopt path's records, so edition, boot_size, rule_anchors
+and ratchet read "skipped: prose install (these read the adopt path's
+records)". boot_size and ratchet are read again once .sdlc/ratchet.json
+exists (python3 -m sdlc.ratchet <target> --update seeds it). The verdict
+then rests on what was counted; nothing counted is cannot-measure.
+
 Checks:
   edition       the files adopt.py wrote still match their recorded digests
                 (a mismatch is drift, and the cause is named; a record that
@@ -34,7 +41,8 @@ from .infer import infer
 from .render import anchors_in
 
 PLACEHOLDER_DETECTOR = "placeholders@1"
-GATE_MARKERS = ("sdlc.gate", "sdlc/gate.py")
+GATE_MARKERS = ("sdlc.gate", "sdlc/gate.py", "# ai-native-sdlc-kit: pre-push hook")
+PROSE = "prose install (these read the adopt path's records)"
 CI_GLOBS = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml",
             "bitbucket-pipelines.yml", ".circleci/config.yml", "azure-pipelines.yml", "Jenkinsfile")
 
@@ -153,19 +161,28 @@ def _gate_check(root: Path, values: dict) -> Reading:
                    "add a CI step that runs `python3 -m sdlc.gate .` (non-zero blocks)", gates=False)
 
 
+def prose_install(root: Path) -> bool:
+    """True for an install.sh install: AGENTS.md present, no .sdlc/edition.json."""
+    return (root / "AGENTS.md").is_file() and not (root / edition.EDITION_REL).exists()
+
+
 def run(target: str | Path) -> list[Reading]:
     root = Path(target).resolve()
     values = infer(root)
     rec, problem = edition.load(root)
     base, bproblem = ratchet.load(root / ratchet.BASELINE_REL)
+    prose = prose_install(root)
+    no_floor = prose and not (root / ratchet.BASELINE_REL).exists()
     readings = [
-        _edition_check(root, rec, problem),
-        boot_cost.reading(root, base, bproblem),
-        _anchor_check(root, rec, problem),
+        Reading("edition", SKIPPED, PROSE) if prose else _edition_check(root, rec, problem),
+        Reading("boot_size", SKIPPED, PROSE) if no_floor else boot_cost.reading(root, base, bproblem),
+        Reading("rule_anchors", SKIPPED, PROSE) if prose else _anchor_check(root, rec, problem),
         _proposed_check(root),
     ]
     counts = {k: v for k, v in ratchet_counts(root).items() if k != "boot_bytes"}
-    if base is None:
+    if no_floor:
+        readings.append(Reading("ratchet", SKIPPED, PROSE))
+    elif base is None:
         readings.append(Reading("ratchet", CANNOT, bproblem))
     else:
         rest = {"classes": {k: v for k, v in base.get("classes", {}).items() if k != "boot_bytes"}}
