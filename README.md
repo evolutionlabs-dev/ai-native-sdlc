@@ -58,16 +58,19 @@ Review load saved: unmeasured. The routed share above is measured; ...
 Honest limits. The hook stops mistakes, not a determined agent: an agent
 can write a trailer under a name not its own, or skip the hook. It tests
 the tip, and a weakened test passes. If your agents open pull requests,
-back the hook with CODEOWNERS on the same paths and branch protection;
-`./install.sh <repo> --codeowners @you` prints the lines, and [getting
-started](docs/getting-started.md) has the recipe. The digest reads
-branches, not pull requests. And how much human review all this saves has
+`./install.sh <repo> --ci` adds a workflow that holds the same line on
+the server: a required test check, and a stop-class check that passes
+only on an approving review from someone who wrote none of those commits
+([getting started](docs/getting-started.md) has the recipe and its
+limits; it is tested against recorded API answers, not yet on a live
+host). The digest reads branches; `--prs` adds open pull requests. And how much human review all this saves has
 not been measured: the digest prints the share of commits it routed to
 you, so measure it on your own repository against what you read today.
 
 ## Quick start
 
-Four commands, from a clone of this repository:
+Four commands, from a clone of this repository (add `--ci` to the hook
+line if your agents open pull requests):
 
 ```bash
 git clone https://github.com/evolutionlabs-dev/ai-native-sdlc.git && cd ai-native-sdlc
@@ -228,8 +231,9 @@ it may read clear. CI runs all three on every push.
 - **A measured review load.** How much human review a fleet run this
   way leaves has not been measured.
 - **A measured express lane.** It is designed, not measured. Canary it.
-- **More inference.** The installer infers three values. The other
-  three core placeholders are decisions only your team can make.
+- **More inference.** The installer fills four values. The other two
+  (the brake and the branch prefix) are decisions only your team can
+  make.
 - **A test runner, linter or chart scanner.** The kit says what each
   gate must do. The hook runs your test command; the `quality` module
   describes the stronger gates you bring.

@@ -3,7 +3,7 @@
 """What landed on the default branch, and what waits to land, for the human.
 
     python3 .sdlc/digest.py [REPO] [--since REF] [--stop-paths GLOB,...]
-                            [--branch NAME] [--no-branches]
+                            [--branch NAME] [--no-branches] [--prs]
     python3 -m sdlc digest [REPO] ...   (from the kit: the same code)
 
 Lists the commits on the default branch since REF (default: the last 24
@@ -27,20 +27,35 @@ the current directory. It sorts them four ways:
               first, then the oldest. ``--no-branches`` skips this; with no
               remotes it is skipped quietly. This is the queue: the view of
               the pull-request flood.
+  Open pull requests
+              only with ``--prs``: each open pull request that ``gh pr list``
+              names (number, title, author), flagged "needs you" when a
+              commit on its head branch, as fetched here
+              (``<remote>/<head>`` not in ``<remote>/<base>``), is in a stop
+              class with no valid approval. A head not fetched says so.
+              With no ``gh`` on PATH it reads "not read (no gh)"; with no
+              GitHub remote, or when gh fails, it says that. It never
+              changes the state: the queue above already counts the same
+              branches, and the pull-request gate (``.sdlc/pr_gate.py``,
+              ``install.sh --ci``) judges each one on the server.
   Landed (not re-verified here)
               the rest, grouped by author, with the counts. The digest does
               not re-run any gate; it reports what the history says landed.
 
 A commit is in a stop class when it carries a ``Stop-Class:`` trailer
 (money, secrets, ...), touches a path matching a stop path glob, or changes
-``.sdlc/stop-paths`` or ``.sdlc/digest.py`` (a "gate change", always). The
+one of the gate's own files (a "gate change", always): ``.sdlc/stop-paths``,
+``.sdlc/digest.py``, ``.sdlc/pr_gate.py`` or
+``.github/workflows/sdlc-gate.yml``. The
 globs come from ``.sdlc/stop-paths`` in the working copy, plus the same file
 on the default branch of each remote (``refs/remotes/<remote>/<default>``),
 plus ``stop_paths:`` in ``.sdlc/overlay.yaml``, plus ``--stop-paths``: a
 branch never rewrites the gate that judges it. They match as the pre-push
 hook matches them (fnmatch, where ``*`` also matches ``/``, so ``billing/*``
-covers ``billing/x/y.py``); a trailing ``/`` means the whole folder, and a
-leading ``/`` is dropped. An approval matches the author when it equals the
+covers ``billing/x/y.py``), in any case (``billing/*`` covers
+``Billing/x.py``: on a case-insensitive file system that is the same
+folder); a trailing ``/`` means the whole folder, and a leading ``/`` is
+dropped. An approval matches the author when it equals the
 author's name or email (trimmed, any case), or holds ``<email>`` or a name
 before ``<`` that does.
 
@@ -48,8 +63,8 @@ before ``<`` that does.
 that reached the branch through a merge has no single place in its history,
 so the digest says so and names the merge to use instead.
 
-Read-only. Standard library and local, read-only git only. This file is
-self-contained, so the installer copies it into a repository as
+Read-only. Standard library and local, read-only git only; ``--prs`` adds
+one read-only ``gh pr list`` call. This file is self-contained, so the installer copies it into a repository as
 ``.sdlc/digest.py`` and it runs with no kit and no pip.
 
 States and exit codes:
@@ -73,7 +88,9 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -84,7 +101,10 @@ CLEAR, BREACH, CANNOT = "clear", "breach", "cannot-measure"
 EXIT = {CLEAR: 0, BREACH: 1, CANNOT: 2}
 STOP_PATHS_REL = ".sdlc/stop-paths"
 DIGEST_REL = ".sdlc/digest.py"
-GATE_FILES = (STOP_PATHS_REL, DIGEST_REL)  # a change to either is a stop class, always
+PR_GATE_REL = ".sdlc/pr_gate.py"
+WORKFLOW_REL = ".github/workflows/sdlc-gate.yml"
+# The gate's own files: a change to any of them is a stop class, always.
+GATE_FILES = (STOP_PATHS_REL, DIGEST_REL, PR_GATE_REL, WORKFLOW_REL)
 OVERLAY_REL = ".sdlc/overlay.yaml"
 RS, US = "\x1e", "\x1f"
 TRAILER_LINE_RE = re.compile(r"^([A-Za-z0-9-]+):[ \t]*(.*?)\s*$", re.M)
@@ -173,9 +193,17 @@ def normalize(glob: str) -> str:
 
 
 def matches(path: str, glob: str) -> bool:
-    """fnmatch, case-sensitive, where * also matches / (as in a sh case pattern)."""
+    """fnmatch in any case, where * also matches / (as in a sh case pattern).
+
+    Both sides are lowercased first, as the hook does with tr: on a
+    case-insensitive file system Billing/ and billing/ are one folder."""
     g = normalize(glob)
-    return bool(g) and fnmatch.fnmatchcase(path, g)
+    return bool(g) and fnmatch.fnmatchcase(path.lower(), g.lower())
+
+
+def gate_file(path: str) -> bool:
+    """True when path is one of the gate's own files (in any case)."""
+    return path.lower() in GATE_FILES
 
 
 def parse_stop_paths(text: str) -> list[str]:
@@ -426,7 +454,7 @@ def read_commits(root: Path, revs: list[str]) -> list[Commit]:
 def classify(commits: list[Commit], globs: list[str]) -> None:
     """Mark each commit's stop-path hits and gate changes."""
     for c in commits:
-        c.gate_changes = [f for f in c.files if f in GATE_FILES]
+        c.gate_changes = [f for f in c.files if gate_file(f)]
         for f in c.files:
             g = next((g for g in globs if matches(f, g)), None)
             if g is not None:
@@ -479,8 +507,78 @@ def waiting_branches(root: Path, ref: str, branch: str, globs: list[str],
     return out
 
 
+# ---------------------------------------------------------------- open pull requests
+
+def github_remote(root: Path) -> str | None:
+    """The remote whose URL is on a GitHub host (origin first), or None."""
+    names = remotes(root)
+    for r in sorted(names, key=lambda n: n != "origin"):
+        cp = _git(root, "remote", "get-url", r)
+        if cp.returncode == 0 and "github" in cp.stdout.lower():
+            return r
+    return None
+
+
+def _ref_ok(root: Path, ref: str) -> bool:
+    return _git(root, "rev-parse", "--verify", "-q", ref + "^{commit}").returncode == 0
+
+
+def open_prs(root: Path, globs: list[str], branch: str) -> dict:
+    """{'read': bool, 'why': str, 'prs': [...]}. Never raises: this section is optional."""
+    gh = shutil.which("gh")
+    if not gh:
+        return {"read": False, "why": "no gh", "prs": []}
+    remote = github_remote(root)
+    if remote is None:
+        return {"read": False, "why": "no GitHub remote", "prs": []}
+    try:
+        cp = subprocess.run([gh, "pr", "list", "--state", "open", "--limit", "100", "--json",
+                             "number,title,author,headRefName,baseRefName"], cwd=str(root),
+                            capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"read": False, "why": f"gh could not run ({exc})", "prs": []}
+    if cp.returncode != 0:
+        first = (cp.stderr.strip().splitlines() or ["no reason given"])[0]
+        return {"read": False, "why": f"gh failed: {first}", "prs": []}
+    try:
+        rows = json.loads(cp.stdout or "[]")
+        if not isinstance(rows, list):
+            raise ValueError("not a list")
+    except ValueError:
+        return {"read": False, "why": "gh did not return a JSON list", "prs": []}
+    prs = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        author = row.get("author") or {}
+        pr = {"number": row.get("number"), "title": str(row.get("title") or ""),
+              "author": str(author.get("login") or author.get("name") or "unknown")
+              if isinstance(author, dict) else str(author),
+              "head": str(row.get("headRefName") or ""), "base": str(row.get("baseRefName") or branch),
+              "fetched": False, "needs": [], "ahead": 0, "note": ""}
+        head_ref = f"refs/remotes/{remote}/{pr['head']}"
+        base_ref = next((r for r in (f"refs/remotes/{remote}/{pr['base']}", f"refs/heads/{pr['base']}")
+                         if _ref_ok(root, r)), None)
+        if not pr["head"] or not _ref_ok(root, head_ref):
+            pr["note"] = f"head {remote}/{pr['head']} not fetched here (git fetch {remote}, or a fork)"
+        elif base_ref is None:
+            pr["note"] = f"base {pr['base']} not fetched here (git fetch {remote})"
+        else:
+            try:
+                commits = read_commits(root, [head_ref, "--not", base_ref])
+            except CannotMeasure as exc:
+                pr["note"] = f"its commits could not be read ({exc})"
+            else:
+                classify(commits, globs)
+                pr.update(fetched=True, ahead=len(commits), needs=[c for c in commits if c.needs_you])
+        prs.append(pr)
+    prs.sort(key=lambda p: (not p["needs"], p["number"] if isinstance(p["number"], int) else 0))
+    return {"read": True, "why": f"from gh pr list; commits read from {remote}", "prs": prs}
+
+
 def digest(root: Path, since: str | None = None, extra_stop_paths: list[str] | None = None,
-           branch: str | None = None, branches: bool = True) -> dict:
+           branch: str | None = None, branches: bool = True, prs: bool = False) -> dict:
     """{'state', 'reason', ...}. Never raises for a missing input: that is cannot-measure."""
     root = Path(root)
     try:
@@ -498,6 +596,7 @@ def digest(root: Path, since: str | None = None, extra_stop_paths: list[str] | N
         waiting = waiting_branches(root, ref, branch_name, globs) if branches else None
     except CannotMeasure as exc:
         return {"state": CANNOT, "reason": str(exc)}
+    pulls = open_prs(root, globs, branch_name) if prs else None
     classify(commits, globs)
     needs = [c for c in commits if c.needs_you]
     approved = [c for c in commits if c.flagged and not c.needs_you]
@@ -510,7 +609,7 @@ def digest(root: Path, since: str | None = None, extra_stop_paths: list[str] | N
     state = BREACH if reasons else CLEAR
     return {"state": state, "branch": ref_name, "since": f"since {since}" if since else "in the last 24 hours",
             "commits": commits, "needs": needs, "approved": approved, "flagged": needs + approved,
-            "waiting": waiting, "stop_paths": globs, "stop_paths_sources": sources,
+            "waiting": waiting, "prs": pulls, "stop_paths": globs, "stop_paths_sources": sources,
             "reason": "; ".join(reasons) if reasons else "nothing that landed or waits needs you"}
 
 
@@ -590,6 +689,29 @@ def _waiting(d: dict) -> list[str]:
     return out
 
 
+def _prs(d: dict) -> list[str]:
+    pulls = d.get("prs")
+    if pulls is None:
+        return []
+    if not pulls["read"]:
+        return ["", f"Open pull requests: not read ({pulls['why']})"]
+    items = pulls["prs"]
+    flagged = sum(1 for p in items if p["needs"])
+    out = ["", f"Open pull requests ({len(items)} open; {flagged} need you; {pulls['why']}; "
+               "the server's gate judges reviews, this reads trailers)"]
+    if not items:
+        out.append("  nothing open")
+    for p in items:
+        mark = "needs you  " if p["needs"] else "           "
+        head = f"#{p['number']}  {p['title']}  (by {p['author']}, {p['head']} -> {p['base']})"
+        out.append(f"  {mark}{head}" + (f": {p['note']}" if p["note"] else f", {p['ahead']} commit(s)"))
+        for c in p["needs"][:3]:
+            out.append(f"                 {c.short}  {c.subject}: {_why(c)}; {_unapproved(c)}")
+        if len(p["needs"]) > 3:
+            out.append(f"                 and {len(p['needs']) - 3} more commit(s) that need you")
+    return out
+
+
 def report(d: dict) -> str:
     if d["state"] == CANNOT:
         return f"digest: cannot-measure: {d['reason']}"
@@ -618,6 +740,7 @@ def report(d: dict) -> str:
         out.append(f"  {_line(c)}  ({c.author})")
         out.append(f"      {_why(c)}; approved by {', '.join(c.valid_approvals)}")
     out.extend(_waiting(d))
+    out.extend(_prs(d))
     rest = [c for c in commits if not c.flagged]
     by: dict[str, list[Commit]] = {}
     for c in rest:
@@ -655,12 +778,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--branch", metavar="NAME", help="the branch to read (default: the inferred default branch)")
     ap.add_argument("--no-branches", action="store_true",
                     help='skip "Waiting to land" (the remote branches not merged yet)')
+    ap.add_argument("--prs", action="store_true",
+                    help="list open pull requests with gh (read-only); never fails the run without gh")
     args = ap.parse_args(argv)
     extra = None
     if args.stop_paths is not None:
         extra = [g.strip() for g in args.stop_paths.split(",") if g.strip()]
     d = digest(Path(args.repo), since=args.since, extra_stop_paths=extra, branch=args.branch,
-               branches=not args.no_branches)
+               branches=not args.no_branches, prs=args.prs)
     print(report(d))
     return EXIT[d["state"]]
 

@@ -30,7 +30,7 @@ Added:
 - **Install-time inference.** The installer fills `PROJECT_NAME`,
   `DEFAULT_BRANCH` and `TEST_CMD` when it can infer them with
   confidence, only in files it is newly writing, and prints each value
-  with its source. A default install leaves three placeholders or fewer.
+  with its source. A default install leaves two placeholders.
   `--no-infer` skips it.
 - **`install.sh --hook`.** Writes a pre-push hook, plain `sh`, no kit
   and no pip. It blocks a push that carries a stop-class commit (a
@@ -52,6 +52,11 @@ Added:
   author does not count. A push that rewrites or deletes the default
   branch is blocked by what it does, until a person other than the author
   approves it.
+- **The same line on the server.** `--ci` writes a pull-request workflow:
+  a required test check, and a stop-class check that passes only on an
+  approving review from someone who wrote none of the stop-class commits.
+  Tested against recorded API answers, not yet on a live host. Stop paths
+  match in any case. The digest's `--prs` lists open pull requests.
 - **Fewer blanks, a measured share.** The standing-orders path defaults to
   `docs/standing-orders.md` with a stub, so the core install leaves two
   blanks; `--set NAME=VALUE` fills any. `--list-modules` shows each

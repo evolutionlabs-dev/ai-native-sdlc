@@ -7,6 +7,7 @@
     ./install.sh <target-repo> --all                # add every module
     ./install.sh --list-modules                     # what each module adds
     ./install.sh <target-repo> --hook               # write a pre-push hook
+    ./install.sh <target-repo> --ci                 # write the pull-request gate
     ./install.sh <target-repo> --set NAME=VALUE     # fill a placeholder yourself
     ./install.sh <target-repo> --check              # write nothing; fail while placeholders remain
     ./install.sh <target-repo> --codeowners @you    # write nothing; print CODEOWNERS lines
@@ -67,8 +68,10 @@ no kit and no pip. Cheapest check first:
      branches stay free.
   2. Stop classes. Each commit the push sends (remote..local, or every commit
      on no remote ref for a new branch) that carries a Stop-Class: trailer,
-     touches a glob in .sdlc/stop-paths, or changes .sdlc/stop-paths or
-     .sdlc/digest.py ("gate change", always) needs a person: an Approved-by:
+     touches a glob in .sdlc/stop-paths (in any case), or changes one of
+     the gate's own files (.sdlc/stop-paths, .sdlc/digest.py,
+     .sdlc/pr_gate.py, .github/workflows/sdlc-gate.yml: a "gate change",
+     always) needs a person: an Approved-by:
      trailer, or SDLC_APPROVED=<name> set for that one push, naming someone
      other than the commit's author. An approval by the commit's own author
      (name or email, any case) does not count ("approved by its own
@@ -82,11 +85,30 @@ no kit and no pip. Cheapest check first:
      tests fail (breach) and when the command cannot run, the tree is not
      quiet, or the commit pushed is not the one checked out (cannot-measure).
 This stops mistakes, not a determined agent (an agent can write another
-name or pass --no-verify): back it with CODEOWNERS and branch protection.
+name or pass --no-verify): back it with --ci, CODEOWNERS and branch
+protection.
 --hook refuses when a pre-push hook the kit did not write already exists,
 and when no test command is known (pass --test-command). A hook the kit wrote
 (it carries the kit's marker line, or is byte-identical to an earlier kit
 hook) is upgraded, keeping its TEST_CMD unless --test-command is given.
+
+CI: --ci writes the server-side gate for pull requests, the half an agent
+cannot skip:
+  templates/ci/sdlc-gate.yml       -> <target>/.github/workflows/sdlc-gate.yml
+                                      (TEST_CMD filled in; GitHub's own
+                                      ${{ ... }} expressions left as they are)
+  sdlc/pr_gate.py                  -> <target>/.sdlc/pr_gate.py (stdlib;
+                                      it classifies with .sdlc/digest.py)
+  plus .sdlc/stop-paths (when absent) and .sdlc/digest.py.
+The workflow runs on every pull request and every review, with two jobs:
+'tests' runs TEST_CMD; 'stop-classes' runs pr_gate.py, which classifies the
+pull request's commits as the hook does and passes a stop class only once a
+person who wrote none of those commits approves the pull request. Both
+files carry a copy stamp: an unedited kit copy is updated (the workflow
+keeps its test command unless one is given now); an edited one is kept
+unless --force. With no test command known, the workflow is refused. Make
+both jobs required checks in branch protection. --ci works on an adopted
+repository too, and with --hook.
 
 --codeowners @HANDLE writes nothing. It prints a CODEOWNERS line for each
 active glob in .sdlc/stop-paths (billing/* becomes /billing/), for the
@@ -108,13 +130,15 @@ read (cannot-measure). Put it in CI.
 
 A repository already adopted with adopt.py (it has .sdlc/edition.json) gets
 no brief and no routines, because both paths write AGENTS.md; pass --force
-to switch paths on purpose. --hook still works there: it writes the hook,
-plus .sdlc/stop-paths (when absent) and .sdlc/digest.py, and nothing else.
+to switch paths on purpose. --hook and --ci still work there: they write
+the hook or the CI gate, plus .sdlc/stop-paths (when absent) and
+.sdlc/digest.py, and nothing else.
 
 Exit: 0 installed (or nothing to do); 1 the target is not a directory,
 --commands-dir leaves the target, a module name is unknown, the target was
-adopted with adopt.py and --hook was not given, or the hook was refused; 2
-the kit is incomplete (no templates/ or no docs/), so nothing was installed.
+adopted with adopt.py and neither --hook nor --ci was given, or the hook or
+the workflow was refused; 2 the kit is incomplete (no templates/ or no
+docs/, or no templates/ci/ for --ci).
 
 This is the prose path. For the tool path (infer the repo, render a one-page
 AGENTS.md from rules as data, and grade it with the doctor), see adopt.py and
@@ -146,7 +170,9 @@ ORDERS_STUB = "standing-orders.md"
 ORDERS_PH = "STANDING_ORDERS_PATH"
 # Routines the kit renamed. Old copies in a target are reported, never deleted.
 RENAMED = {"sub-qb.md": "coordinator.md"}  # kit-check: allow-retired-term
-PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
+# A kit placeholder: {{NAME}}. Never ${{ ... }}, which is a GitHub Actions
+# expression in the CI workflow and is left exactly as written.
+PLACEHOLDER_RE = re.compile(r"(?<!\$)\{\{([A-Z][A-Z0-9_]*)\}\}")
 BEGIN = "<!-- sdlc:modules:begin -->"
 END = "<!-- sdlc:modules:end -->"
 BLOCK_RE = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), re.S)
@@ -156,6 +182,11 @@ TEMPLATE_KINDS = ("template", "module")
 STOP_PATHS_REL = ".sdlc/stop-paths"
 DIGEST_REL = ".sdlc/digest.py"
 KIT_DIGEST = HERE / "sdlc" / "digest.py"
+PR_GATE_REL = ".sdlc/pr_gate.py"
+KIT_PR_GATE = HERE / "sdlc" / "pr_gate.py"
+WORKFLOW_REL = ".github/workflows/sdlc-gate.yml"
+CI_TEMPLATE = TEMPLATES / "ci" / "sdlc-gate.yml"
+CI_NEXT_STEP = "In branch protection, require the checks 'tests' and 'stop-classes'"
 # The second line of an installed digest.py: the sha256 of the kit's file.
 # While the rest of the file still hashes to it, the copy is the kit's, and
 # a newer kit updates it; once edited, it is yours and is kept.
@@ -354,9 +385,9 @@ def infer_values(target: Path, enabled: bool = True, test_command: str | None = 
 
 
 def fill(text: str, values: dict[str, str]) -> str:
-    for name, value in values.items():
-        text = text.replace("{{" + name + "}}", value)
-    return text
+    """Put each value in place of its {{NAME}}. Only kit placeholders: a GitHub
+    expression (${{ ... }}) is never touched."""
+    return PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), text)
 
 
 # ---------------------------------------------------------------- modules block
@@ -552,30 +583,35 @@ def untouched_copy(installed: bytes) -> bool:
     return _sha256((text[:m.start()] + text[m.end():]).encode("utf-8")) == m.group(1)
 
 
-def _install_digest(target: Path, result: dict, force: bool, kit_digest: Path) -> None:
-    """Copy the kit's digest.py to .sdlc/digest.py: written when absent, updated
-    when it is an unedited older kit copy, kept when edited (unless force)."""
-    if not kit_digest.is_file():
-        result["notes"].append(f"{DIGEST_REL} not installed: this kit has no sdlc/digest.py")
-        return
-    new = stamped_copy(kit_digest.read_bytes())
-    dest = target / DIGEST_REL
+def _install_stamped(target: Path, result: dict, force: bool, new: bytes, rel: str) -> None:
+    """Write a stamped kit file at rel: written when absent, updated when it is
+    an unedited older kit copy, kept when edited (unless force)."""
+    dest = target / rel
     if dest.exists():
         old = dest.read_bytes() if dest.is_file() else b""
         if old == new:
-            result["unchanged"].append(DIGEST_REL)
+            result["unchanged"].append(rel)
             return
         if dest.is_file() and untouched_copy(old):
-            result["updated"].append(DIGEST_REL)
+            result["updated"].append(rel)
         elif not force or not dest.is_file():
-            result["kept"].append(DIGEST_REL)
+            result["kept"].append(rel)
             return
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".sdlc-tmp")
     tmp.write_bytes(new)
     tmp.replace(dest)
-    if DIGEST_REL not in result["updated"]:
-        result["written"].append(DIGEST_REL)
+    if rel not in result["updated"]:
+        result["written"].append(rel)
+
+
+def _install_digest(target: Path, result: dict, force: bool, kit_digest: Path,
+                    rel: str = DIGEST_REL) -> None:
+    """Copy a kit script (digest.py, pr_gate.py) to rel, stamped."""
+    if not kit_digest.is_file():
+        result["notes"].append(f"{rel} not installed: this kit has no sdlc/{kit_digest.name}")
+        return
+    _install_stamped(target, result, force, stamped_copy(kit_digest.read_bytes()), rel)
 
 
 def adopted(target: Path) -> bool:
@@ -593,6 +629,81 @@ def install_gate_files(target: Path, result: dict | None = None, force: bool = F
     _install_stop_paths(Path(target), result)
     _install_digest(Path(target), result, force, kit_digest)
     return result
+
+
+RUN_TEST_RE = re.compile(r"^      TEST_CMD: \|-\n {8}(.*)$", re.M)
+
+
+def workflow_test_command(text: str) -> str | None:
+    """The test command in an installed workflow (the line under 'TEST_CMD: |-'), or None."""
+    m = RUN_TEST_RE.search(text)
+    v = m.group(1).strip() if m else ""
+    return v if v and not PLACEHOLDER_RE.search(v) else None
+
+
+def stamped_text(text: str) -> bytes:
+    """A filled template as installed: its opening # comment lines, then the
+    copy stamp (the sha256 of the text without it), then the rest."""
+    lines = text.splitlines(keepends=True)
+    n = 0
+    while n < len(lines) and lines[n].startswith("#"):
+        n += 1
+    stamp = COPY_STAMP.format(_sha256(text.encode("utf-8"))) + "\n"
+    return "".join(lines[:n] + [stamp] + lines[n:]).encode("utf-8")
+
+
+def install_ci(target: Path, test_command: str | None, result: dict | None = None, force: bool = False,
+               ci_template: Path = CI_TEMPLATE, kit_digest: Path = KIT_DIGEST,
+               kit_pr_gate: Path = KIT_PR_GATE, gate_files: bool = True) -> tuple[int, str, dict]:
+    """The server-side gate: .github/workflows/sdlc-gate.yml (TEST_CMD filled in)
+    and .sdlc/pr_gate.py, plus the files they read (.sdlc/stop-paths when
+    absent, .sdlc/digest.py). Writes no AGENTS.md, so it runs on an adopted
+    repository too. (exit code, message, result).
+
+    A workflow the kit wrote and nobody edited (it still matches its stamp)
+    is updated, keeping its test command unless one is given now. An edited
+    one is kept unless force. With no test command known, the workflow is
+    refused: a 'tests' job with nothing to run would pass every pull request.
+    """
+    target = Path(target)
+    if result is None:
+        result = {"written": [], "unchanged": [], "kept": [], "updated": [], "yours": [], "notes": []}
+    if not target.is_dir():
+        return 1, f"ci refused: {target} is not a directory. Nothing was written.", result
+    if gate_files:  # the core install and --hook have already written them
+        install_gate_files(target, result, force, kit_digest)
+    _install_digest(target, result, force, kit_pr_gate, PR_GATE_REL)
+    if not ci_template.is_file():
+        return 2, f"ci refused: this kit has no templates/ci/{ci_template.name}, so no workflow was written.", result
+    dest = target / WORKFLOW_REL
+    old = None
+    if dest.is_file():
+        try:
+            old = dest.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            old = None
+    cmd = test_command
+    if not cmd and old is not None and untouched_copy(old.encode("utf-8")):
+        cmd = workflow_test_command(old)
+    if not cmd:
+        return 1, (f"ci refused: no test command is known, so {WORKFLOW_REL} was not written (a 'tests' job "
+                   "with nothing to run would pass every pull request). Pass --test-command 'CMD' or "
+                   "--set TEST_CMD='CMD'."), result
+    if "\n" in cmd or "\r" in cmd:
+        return 1, f"ci refused: the test command must be one line, so {WORKFLOW_REL} was not written.", result
+    text = fill(ci_template.read_text(encoding="utf-8"), {"TEST_CMD": cmd})
+    left = sorted(set(PLACEHOLDER_RE.findall(text)))
+    if left:
+        return 2, (f"ci refused: the kit's workflow holds placeholders the installer does not fill "
+                   f"({', '.join(left)}), so it was not written."), result
+    _install_stamped(target, result, force, stamped_text(text), WORKFLOW_REL)
+    if WORKFLOW_REL in result["kept"]:
+        return 0, (f"ci: {WORKFLOW_REL} differs from the kit's (you edited it), so it was kept; re-run with "
+                   f"--force to replace it. {CI_NEXT_STEP}."), result
+    return 0, (f"ci: {WORKFLOW_REL} runs two jobs on every pull request and every review: 'tests' runs "
+               f"`{cmd}`, and 'stop-classes' runs {PR_GATE_REL}, which passes a pull request with a commit "
+               "in a stop class only once a person who wrote none of those commits approves it.\n"
+               f"Next step: {CI_NEXT_STEP}."), result
 
 
 def install(target: Path, force: bool = False, templates: Path = TEMPLATES, docs: Path = DOCS,
@@ -716,17 +827,19 @@ HOOK = r"""#!/bin/sh
 # 2. Stop classes. A commit this push sends (remote..local, or, for a new
 #    branch, every commit on no remote ref) is in a stop class when it
 #    carries a Stop-Class: trailer, touches a path matching a glob in
-#    .sdlc/stop-paths, or changes .sdlc/stop-paths or .sdlc/digest.py (a
-#    gate change, always). The globs are the union of the working copy's
-#    file and the one on the remote's default branch, so a branch cannot
-#    empty the list that judges it. Such a commit needs a person: an
+#    .sdlc/stop-paths (in any case: billing/* covers Billing/x.py), or
+#    changes one of the gate's own files (a gate change, always):
+#    .sdlc/stop-paths, .sdlc/digest.py, .sdlc/pr_gate.py or
+#    .github/workflows/sdlc-gate.yml. The globs are the union of the working
+#    copy's file and the one on the remote's default branch, so a branch
+#    cannot empty the list that judges it. Such a commit needs a person: an
 #    Approved-by: trailer whose name is not the commit's author, or
 #    SDLC_APPROVED=<name> (not the author) set for this one push. An
 #    approval by the commit's own author does not count. Otherwise the push
 #    is blocked as "needs you".
 #    This stops mistakes, not a determined agent: an agent can write
 #    another name, or push with --no-verify. Back it with CODEOWNERS and
-#    branch protection on the server.
+#    branch protection on the server (install.sh --ci).
 # 3. The core push gate: your test command passes on a quiet tree. It tests
 #    the tip only (the checked-out commit), not each commit pushed, and it
 #    cannot see a test that was weakened. It blocks on breach (the tests
@@ -737,6 +850,7 @@ TEST_CMD=@TEST_CMD@
 # The remote's default branch, read when the remote has no HEAD ref.
 DEFAULT_BRANCH=@DEFAULT_BRANCH@
 STOP_PATHS=.sdlc/stop-paths
+GATE_FILES=".sdlc/stop-paths, .sdlc/digest.py, .sdlc/pr_gate.py, .github/workflows/sdlc-gate.yml"
 GUIDE=docs/ai-native-sdlc/getting-started.md
 
 say() { printf 'pre-push: %s\n' "$*" >&2; }
@@ -785,7 +899,8 @@ is_author() {
 
 # globs FILE-TEXT on stdin: comments and blank lines dropped, a leading /
 # dropped, a trailing / read as the whole folder. In a case pattern *
-# also matches /, so billing/* covers billing/x/y.py.
+# also matches /, so billing/* covers billing/x/y.py. Matching is in any
+# case (see first_glob): on macOS and Windows Billing/ is billing/.
 globs_of() {
   sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' \
       -e 's#^/##' -e 's#/$#/*#'
@@ -871,25 +986,35 @@ done <<EOF
 $refs
 EOF
 
-# first_glob PATH: the first glob that matches PATH, or nothing.
+# Each glob lowercased with tr, a tab, then the glob as written: matching
+# is in any case, and the message names the glob as you wrote it.
+tab=$(printf '\t')
+pairs=$(printf '%s\n' "$globs" | while IFS= read -r g; do
+  [ -n "$g" ] && printf '%s\t%s\n' "$(printf '%s' "$g" | tr '[:upper:]' '[:lower:]')" "$g"
+done)
+
+# first_glob PATH: the first glob that matches PATH in any case, or nothing.
 first_glob() {
-  printf '%s\n' "$globs" | while IFS= read -r g; do
-    case "$1" in
-      $g) printf '%s' "$g"; break ;;
+  p=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  printf '%s\n' "$pairs" | while IFS="$tab" read -r lg g; do
+    [ -n "$lg" ] || continue
+    case "$p" in
+      $lg) printf '%s' "$g"; break ;;
     esac
   done
 }
 
 # path_reasons SHA: "gate change (changes FILES)" when the commit changes
-# the stop paths or the digest, and "touches FILE (stop path GLOB)" for the
-# first stop-path match, joined by "; ".
+# one of the gate's own files (in any case), and "touches FILE (stop path
+# GLOB)" for the first stop-path match, joined by "; ".
 path_reasons() {
   git -c core.quotepath=off diff-tree --no-commit-id --name-only -r --root --cc "$1" 2>/dev/null | {
     gate=""
     hit=""
     while IFS= read -r f; do
-      case "$f" in
-        .sdlc/stop-paths|.sdlc/digest.py) gate="${gate:+$gate, }$f" ;;
+      case "$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')" in
+        .sdlc/stop-paths|.sdlc/digest.py|.sdlc/pr_gate.py|.github/workflows/sdlc-gate.yml)
+          gate="${gate:+$gate, }$f" ;;
       esac
       if [ -z "$hit" ] && [ -n "$globs" ]; then
         g=$(first_glob "$f")
@@ -972,7 +1097,7 @@ fi
 if [ -n "$needs" ]; then
   say "needs you: these commits are in a stop class and carry no valid approval. Push blocked."
   printf '%s' "$needs" | while IFS= read -r line; do say "  $line"; done
-  say "(stop paths read from $from; a change to $STOP_PATHS or .sdlc/digest.py is always a stop class)"
+  say "(stop paths read from $from, matched in any case; a change to $GATE_FILES is always a stop class)"
   say "For the person who owns this repository: approve with one of these,"
   say "under your own name, which must not be the commit's author:"
   say "  1. a trailer on each commit, e.g. for the last one:"
@@ -1163,8 +1288,8 @@ def write_hook(target: Path, test_command: str | None, why_none: str = "",
     return 0, (f"hook: {verb} {shown} (mode 0755). Each push now checks the default branch first (a "
                "deletion or history rewrite of it needs SDLC_APPROVED naming someone other than the "
                "author of the commit pushed), then stop classes (a "
-               f"Stop-Class: trailer, a path in {STOP_PATHS_REL}, or a change to {STOP_PATHS_REL} or "
-               f"{DIGEST_REL}, needs an Approved-by: trailer or SDLC_APPROVED naming someone other than "
+               f"Stop-Class: trailer, a path in {STOP_PATHS_REL} in any case, or a change to the gate's own "
+               f"files ({STOP_PATHS_REL}, {DIGEST_REL}, {PR_GATE_REL}, {WORKFLOW_REL}), needs an Approved-by: trailer or SDLC_APPROVED naming someone other than "
                f"the commit's author; the stop paths are the working copy's plus those on the remote's "
                f"default branch, from {branch}), then runs {cmd_shown} on the tip, and is blocked when "
                "it fails (breach) or cannot run (cannot-measure).")
@@ -1279,6 +1404,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all", action="store_true", help="add every module")
     ap.add_argument("--list-modules", action="store_true", help="list the modules, what each adds and when you need it")
     ap.add_argument("--hook", action="store_true", help="also write a pre-push hook that runs the test command")
+    ap.add_argument("--ci", action="store_true",
+                    help=f"also write the pull-request gate: {WORKFLOW_REL} and {PR_GATE_REL}")
     ap.add_argument("--test-command", metavar="CMD", help="the test command for TEST_CMD and the hook (default: inferred)")
     ap.add_argument("--no-infer", action="store_true", help="fill no placeholder from the repository")
     ap.add_argument("--set", dest="sets", action="append", default=[], metavar="NAME=VALUE",
@@ -1297,9 +1424,9 @@ def main(argv: list[str] | None = None) -> int:
         return list_modules()
     if args.target is None:
         ap.error("a target repository is required (or pass --list-modules)")
-    if (args.check or args.codeowners) and (args.hook or args.with_modules or args.all or args.sets):
+    if (args.check or args.codeowners) and (args.hook or args.ci or args.with_modules or args.all or args.sets):
         ap.error("--check and --codeowners write nothing, so they cannot be combined with --with, --all, "
-                 "--hook or --set")
+                 "--hook, --ci or --set")
     sets: dict[str, str] = {}
     for item in args.sets:
         name, eq, value = item.partition("=")
@@ -1339,11 +1466,13 @@ def main(argv: list[str] | None = None) -> int:
     if target.is_dir():
         values, rows, note = infer_values(target, enabled=not args.no_infer, test_command=args.test_command,
                                           sets=sets)
-    hook_only = args.hook and target.is_dir() and adopted(target) and not args.force
+    hook_only = (args.hook or args.ci) and target.is_dir() and adopted(target) and not args.force
     if hook_only:
+        adds = (["--hook adds the pre-push hook"] if args.hook else []) + \
+               ([f"--ci adds {WORKFLOW_REL} and {PR_GATE_REL}"] if args.ci else [])
         print(f"install: {target} was adopted with adopt.py, which owns AGENTS.md, so the brief and the "
-              "routines are not installed. --hook adds the pre-push hook and the two files it and the "
-              f"digest read ({STOP_PATHS_REL}, {DIGEST_REL}), none of which is AGENTS.md.")
+              f"routines are not installed. {'; '.join(adds)}; with them come the two files the gate and the "
+              f"digest read ({STOP_PATHS_REL}, {DIGEST_REL}). None of these is AGENTS.md.")
         if with_modules:
             print(f"  note       modules not installed ({', '.join(with_modules)}): on an adopted repository "
                   "the overlay decides what the brief says")
@@ -1354,6 +1483,10 @@ def main(argv: list[str] | None = None) -> int:
     if "note" in r:
         print(f"install: {r['note']}")
         return r["code"]
+    ci_code, ci_msg = 0, ""
+    if args.ci:
+        cmd = values.get("TEST_CMD") or args.test_command
+        ci_code, ci_msg, r = install_ci(target, cmd, r, force=args.force, gate_files=False)
 
     if args.no_infer:
         print("inference: off (--no-infer); no placeholder filled from the repository"
@@ -1405,6 +1538,8 @@ def main(argv: list[str] | None = None) -> int:
     elif not hook_only:
         print("\nno unfilled placeholders in the installed templates.")
 
+    if ci_msg:
+        print("\n" + ci_msg)
     if args.hook:
         cmd = values.get("TEST_CMD") or args.test_command
         why = next((src for ph, v, src in rows if ph == "TEST_CMD" and v is None), "")
@@ -1413,8 +1548,8 @@ def main(argv: list[str] | None = None) -> int:
         code, msg = write_hook(target, cmd, why, explicit=bool(args.test_command),
                                default_branch=values.get("DEFAULT_BRANCH"))
         print("\n" + msg)
-        return code
-    return 0
+        return max(code, ci_code)
+    return ci_code
 
 if __name__ == "__main__":
     raise SystemExit(main())

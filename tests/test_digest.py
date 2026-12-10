@@ -145,7 +145,8 @@ def test_globs_match_as_the_hook_does():
     assert matches("docs/a/b.md", "docs/*.md")
     assert matches("db/migrations/1.sql", "*migrations/*")
     assert not matches("migrations/1.sql", "*/migrations/*")
-    assert not matches("Billing/x.py", "billing/*")  # case-sensitive, like the hook
+    assert matches("Billing/x.py", "billing/*")  # any case, like the hook: one folder on macOS
+    assert matches("billing/x.py", "BILLING/*") and matches("Db/Migrations/1.SQL", "*migrations/*")
     assert not matches("web/billing.py", "billing/*")
 
 

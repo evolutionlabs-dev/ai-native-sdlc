@@ -97,10 +97,13 @@ no kit and no pip. On every push it does two things, cheapest first:
    A push that rewrites the default branch's history (not a fast-forward)
    or deletes it is blocked the same way, by what it does, with no label.
    No commit can carry a trailer for that, so a person approves it with
-   `SDLC_APPROVED=<name>`. Lane branches stay free to rebase.
+   `SDLC_APPROVED=<name>`. Other branches are not guarded this way; the
+   brief still says never rebase a branch someone else has fetched.
 2. **Tests.** It runs your test command on the commit you have checked
    out and blocks the push when the tests fail (breach), and when the
-   command cannot run or the tree is not quiet (cannot-measure).
+   command cannot run or the tree is not quiet (cannot-measure). Quiet
+   means no uncommitted change to a tracked file; untracked files do not
+   count, so keep scratch files out of the test path.
    Cannot-measure is not green. It cannot tell a weakened test from a
    good one; the `quality` module's meta-suite and coverage ratchet can.
    It tests the tip only, not every commit in the push.
@@ -135,20 +138,36 @@ enforcement is on the server; see the next section.
 
 ### If your agents open pull requests
 
-Make the server hold the same line:
+Make the server hold the same line. `./install.sh <repo> --ci` writes
+`.github/workflows/sdlc-gate.yml` and `.sdlc/pr_gate.py`; the workflow
+runs two jobs on every pull request and review:
 
-1. **Require the test check.** In your host's branch protection for the
-   default branch, require the CI job that runs your test command, so a
-   red pull request cannot merge.
-2. **Make stop paths need a human.** `./install.sh <repo> --codeowners
-   @you` prints a CODEOWNERS line for each glob in `.sdlc/stop-paths`. Add
-   them to your CODEOWNERS file and turn on "require review from code
-   owners". A pull request that touches billing then cannot merge without
-   you, however it was pushed.
+1. **`tests` runs your test command.** Require it in branch protection,
+   and a red pull request cannot merge.
+2. **`stop-classes` holds stop classes for a person.** It classifies the
+   pull request's commits as the hook does (trailer, stop paths in any
+   case, gate change; the list is read from the base as well as the
+   head, and the base's copy of the gate does the judging). If any commit
+   is in a stop class, it passes only when the pull request has an
+   approving review, on its current head, from someone who is neither
+   its author nor the author of any of those commits. An `Approved-by:`
+   trailer does not count here: anyone can write one. Require this check
+   too. On another host, `pr_gate.py --reviews-json <file>` takes the
+   approvals from wherever you keep them.
 3. **Let the rest merge on green.** Everything outside the stop paths
    merges when the check passes, with no human review, and shows up in the
    digest. That is the trade the kit proposes; whether it suits your risk
    is your call.
+
+Its limits. Give agents their own account or app token: if they open
+pull requests with yours, you are the author and cannot approve them.
+The host cannot tell a person's account from an agent's, so restrict who
+may approve, and put `.github/workflows/` under CODEOWNERS
+(`./install.sh <repo> --codeowners @you` prints the lines for your stop
+paths) so a pull request cannot quietly rewrite the workflow. The
+workflow is tested here against recorded API answers, not yet on a live
+host. `python3 .sdlc/digest.py --prs` lists open pull requests, flagged,
+when `gh` is installed.
 
 `python3 -m sdlc gate <repo>` is the same gate with the doctor's checks
 folded in. It needs the kit on the import path; see `sdlc/README.md`.

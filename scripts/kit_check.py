@@ -76,7 +76,8 @@ ALLOW_MARK = "kit-check: allow-retired-term"
 VOCAB_RE = re.compile(r"(?i)%s|\bsub[- ]?%ss?\b" % (_QUARTER, _QB))
 
 TOKEN_RE = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")
-PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
+# A kit placeholder. ${{ ... }} is a GitHub Actions expression (templates/ci/), never one.
+PLACEHOLDER_RE = re.compile(r"(?<!\$)\{\{([A-Z][A-Z0-9_]*)\}\}")
 SEMVER_RE = re.compile(r"\d+\.\d+\.\d+")
 
 
