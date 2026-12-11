@@ -17,7 +17,9 @@ too.
 - `docs/`: the guides, including `layers.md` and `receipts.md`.
 - `sdlc/`, `adopt.py`, `install.py`, `install.sh`: the tools that ship.
 - `scripts/kit_check.py`, `scripts/build_dist.py`, `tests/`: the kit's own gates. They ship in the release zip, so the kit can check itself from it; the installer does not copy them into a target.
-- `dist/`: the release zip and `SHA256SUMS`, built, never hand-edited.
+- `dist/`: the release zip and `SHA256SUMS`. It is built, never
+  committed: `scripts/build_dist.py` writes it locally, and the release
+  workflow builds it on a version tag and attaches it to a GitHub Release.
 
 ## The gates
 
@@ -35,9 +37,10 @@ agree on every rule's layer), `statements` (where the kit names the
 Attention Factory statements, all 15 appear, exactly and in order), the
 routine count (the core's three plus four in modules, seven in all) and
 the core-size gate. Each check reads clear, breach or cannot-measure.
-Red is not green, and cannot-measure is not green either. If you
-changed anything that ships, run `python3 scripts/build_dist.py` and
-commit `dist/` with the change.
+Red is not green, and cannot-measure is not green either.
+`build_dist --check` builds the zip twice and proves both builds match
+and hold every shipped file. Never commit `dist/`: a maintainer pushes
+a `vX.Y.Z` tag, and CI builds and publishes the release.
 
 ## Pushing
 
