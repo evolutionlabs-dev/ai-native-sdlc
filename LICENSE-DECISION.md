@@ -1,6 +1,6 @@
 # License decision: MIT (decided 2026-09-16)
 
-This kit is released under the **MIT License** (`LICENSE-MIT.txt`), for the
+This kit is released under the **MIT License** (`LICENSE`), for the
 code and the written method alike.
 
 Evolution Labs chose MIT on 2026-09-16 because the kit's purpose is
@@ -17,5 +17,5 @@ written.
 
 | Work | Licence |
 |---|---|
-| This kit: templates, routines, guides, tools and tests | MIT (`LICENSE-MIT.txt`) |
+| This kit: templates, routines, guides, tools and tests | MIT (`LICENSE`) |
 | The Attention Factory paper and its 15 statements | CC BY 4.0, by Evolution Labs |

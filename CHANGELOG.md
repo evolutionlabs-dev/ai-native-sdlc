@@ -30,7 +30,7 @@ Added:
 - **Install-time inference.** The installer fills `PROJECT_NAME`,
   `DEFAULT_BRANCH` and `TEST_CMD` when it can infer them with
   confidence, only in files it is newly writing, and prints each value
-  with its source. A default install leaves two placeholders.
+  with its source. Defaults fill the rest (see Changed).
   `--no-infer` skips it.
 - **`install.sh --hook`.** Writes a pre-push hook, plain `sh`, no kit
   and no pip. It blocks a push that carries a stop-class commit (a
@@ -61,11 +61,42 @@ Added:
   brief and routines, CI workflows, migrations and `.env*`; `--set` fills
   a placeholder still left in an existing file, token only.
 - **Fewer blanks, a measured share.** The standing-orders path defaults to
-  `docs/standing-orders.md` with a stub, so the core install leaves two
-  blanks; `--set NAME=VALUE` fills any. `--list-modules` shows each
+  `docs/standing-orders.md` with a stub, and defaults fill the rest (see
+  Changed); `--set NAME=VALUE` fills any. `--list-modules` shows each
   module's blanks and tools to build. The digest prints the share of
   commits it routed to you. `--hook` also works on a repository adopted with
   `adopt.py`.
+- **A front door and a community.** The README is now one screen: what
+  the kit does, three rules, the demo, one install line, honest limits and
+  how it compares. The long material moved to `docs/reference.md`. New:
+  `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `SECURITY.md` (private
+  vulnerability reporting), `GOVERNANCE.md` (who decides, the trust
+  ladder, credit trailers, succession), `CITATION.cff`, `CODEOWNERS`,
+  issue forms (a bug, a receipt of what broke in your fleet, a proposal)
+  and a pull request template that asks for a sign-off and for AI help to
+  be named. Contributions are signed off under the Developer Certificate
+  of Origin; there is no contributor licence agreement. Why: a newcomer
+  decides in one screen whether to try a tool, and a community needs to
+  know how it is run before it shows up.
+- **See it work first: `--demo`.** `./install.sh --demo` builds a
+  throwaway repository in a new temporary directory, installs the kit
+  and the hook there, and plays five steps in a few seconds: an agent's
+  failing test is blocked, its fix goes through, its change to a public
+  page waits for a person, that person's approval lets it through, and
+  the digest shows the result. It touches no repository of yours,
+  removes the directory unless `--keep`, and exits non-zero when a step
+  misbehaves, so CI can run it as a self-test. Why: a newcomer should
+  watch the hook block and pass before trusting it with a real
+  repository; reading about stop classes teaches less than seeing one.
+- **`--commit`: the installer commits its own install.** It stages only
+  the files it wrote, never `git add -A`, and commits them as
+  `ai-native-sdlc installer <installer@localhost>` with `Approved-by:`
+  naming the person who ran it (`--approver`, else `git config
+  user.name`). It refuses when no name is known or the name is the
+  installer's own. Why: the install commit is a gate change, so the
+  first push after installing was blocked, and a newcomer met the gate
+  as a failure. A neutral author lets that person approve under their
+  own name, which the hook counts. The manual path still works.
 - **The core-size gate.** `kit_check` fails if the core brief passes 10
   KB or 6 distinct placeholders, and any template line passes 80
   characters, so the size cannot be met by widening the wrap. A new rule goes to a module unless it
@@ -112,7 +143,7 @@ Added:
   stored only as SHA-256 hashes, and a seeded canary must be caught
   before the scrub may read clear.
 - `scripts/build_dist.py`: a deterministic release zip and `SHA256SUMS`;
-  `--check` compares a fresh build with the committed one. CI runs the
+  `--check` builds it twice and proves the builds match. CI runs the
   gates on Python 3.11 and 3.12 with read-only permissions.
 - A root `AGENTS.md` for agents working on this repository, so the kit
   runs on its own method; `VERSION`; and `pyproject.toml`, which installs
@@ -123,6 +154,16 @@ Added:
 
 Changed:
 
+- **No blanks by default.** When nothing better is found, the installer
+  fills `PROJECT_NAME` with the directory's name, `BRANCH_PREFIX` with
+  `agent` and `BRAKE_LOCATION` with the guide's example, and prints each
+  as "default" with its source. A default install now leaves no blank
+  unless no test command is found; `TEST_CMD` never gets a default.
+  `--no-infer` turns defaults off with inference, and `--check` still
+  fails while any placeholder is unfilled. Why: each blank was a question
+  every newcomer had to answer before the first session, and most gave
+  the guide's example; a printed default is easier to change than a
+  blank is to fill.
 - **Vendor-neutral, AGENTS.md first.** `templates/AGENTS.md` is the
   core brief; `templates/CLAUDE.md` is a three-line pointer to it. The
   routines install to `.claude/commands/` by default, and the docs say
@@ -187,6 +228,19 @@ Changed:
   it.
 - The 2.0.0 release files are gone from `dist/`; `build_dist.py` builds
   the release from the tree.
+- **Releases come from CI, not from the tree.** `dist/` is no longer
+  committed. On a `vX.Y.Z` tag, `.github/workflows/release.yml` runs
+  the three gates, checks the tag against `VERSION`, builds the zip,
+  and attaches it and `SHA256SUMS` to a GitHub Release, with notes
+  from this file (`scripts/release_notes.py`). Why: a zip in the tree
+  cannot be reviewed, and OpenSSF Scorecard's Binary-Artifacts and
+  Packaging checks expect CI to build and publish releases.
+  `build_dist.py --check` now builds twice and proves the builds match
+  and hold every shipped file. The `version` check reads `VERSION`,
+  the README and this file only. Both workflows pin their actions by
+  commit SHA.
+- **`LICENSE`, not `LICENSE-MIT.txt`.** Same text, renamed so GitHub
+  detects the licence at a glance. The release zip ships it.
 
 Withheld, deliberately:
 

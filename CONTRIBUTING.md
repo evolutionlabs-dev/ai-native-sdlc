@@ -10,6 +10,22 @@ AI contributors are welcome too. Proposing is not accepting: a person or
 the gates admit a change, never the proposer. If you are an agent, read
 [AGENTS.md](AGENTS.md) first; it is the brief for working on this repository.
 
+## How we work with you
+
+- **A first reply within 7 days** on every issue and pull request.
+- **Sign off your commits** with `git commit -s`. It certifies the
+  [Developer Certificate of Origin](https://developercertificate.org/): you
+  wrote the change or have the right to submit it. There is no contributor
+  licence agreement.
+- **Say when AI helped.** AI-assisted work is welcome. Note it in the pull
+  request and with an `Assisted-by:` trailer, and read every line yourself.
+- **Credit travels with the work.** Use `Reported-by:`, `Reviewed-by:` and
+  `Co-authored-by:` trailers. Every release thanks everyone they name.
+- **Anyone can climb the trust ladder,** from user to maintainer.
+  [GOVERNANCE.md](GOVERNANCE.md) says how, and
+  [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) says how we treat each other.
+- **Security problems go privately** through [SECURITY.md](SECURITY.md).
+
 ## Before you open anything
 
 - **Search first.** Check open and closed issues, and read the rule you
@@ -85,9 +101,11 @@ core and every module `brief.md`. Among its checks: `consistency` (the
 briefs and `upstream.yaml` agree on every rule's layer), `statements`
 (where the kit names the Attention Factory statements, all 15 appear,
 exactly and in order), the routine count (seven: three in the core,
-four in modules) and the core-size gate. If you changed anything that
-ships, rebuild the release with `python3 scripts/build_dist.py` and
-commit `dist/`. Red is not green, and neither is cannot-measure.
+four in modules) and the core-size gate. `build_dist --check` builds
+the release zip twice and proves both builds match and hold every
+shipped file. Do not commit `dist/`: a maintainer pushes a `vX.Y.Z`
+tag, and the release workflow builds the zip and attaches it to a
+GitHub Release. Red is not green, and neither is cannot-measure.
 
 **The seeded canary.** The scrub list in `scripts/scrub_terms.sha256`
 holds only SHA-256 hashes of never-public terms, and one of them is a
@@ -157,4 +175,5 @@ And the rules about rules:
    can go straight to a pull request.
 2. Work on a branch. `main` and release tags belong to the maintainers.
 3. Say what changed, why (the failure it prevents), its layer, and how you
-   verified it. Paste the tail of the three gates.
+   verified it. Paste the tail of the three gates. The pull request
+   template asks for each.

@@ -70,7 +70,7 @@ def test_install_globs_templates_and_guides_and_is_idempotent(tmp_path):
 def test_install_lists_every_unfilled_placeholder_once_with_the_guide(tmp_path):
     kit, target = fake_kit(tmp_path), tmp_path / "repo"
     target.mkdir()
-    cp = run(kit, target)
+    cp = run(kit, target, "--no-infer")  # no defaults either, so both blanks show
     assert "2 placeholders to fill" in cp.stdout
     assert "docs/ai-native-sdlc/getting-started.md" in cp.stdout
     lines = [line for line in cp.stdout.splitlines() if line.strip().startswith(OPEN)]
@@ -100,7 +100,7 @@ def test_install_never_overwrites_a_customised_file_without_force(tmp_path):
     assert f"{old} is now .claude/commands/coordinator.md" in cp.stdout
     assert (target / old).exists()  # never deleted
     forced = run(kit, target, "--force")
-    assert forced.returncode == 0 and (target / "AGENTS.md").read_text().startswith("# " + OPEN)
+    assert forced.returncode == 0 and (target / "AGENTS.md").read_text().startswith("# repo\n")  # a default
     assert (target / old).exists()  # --force overwrites; it still never deletes
 
 
@@ -342,14 +342,15 @@ def test_inference_fills_new_files_only_and_names_each_source(tmp_path):
     assert "kept       .claude/commands/lane.md" in again.stdout
 
 
-def test_no_infer_and_unconfident_values_leave_placeholders(tmp_path):
+def test_no_infer_and_unconfident_values_leave_placeholders_and_defaults_fill_the_name(tmp_path):
     kit = modules_kit(tmp_path, with_sdlc=True)
     target = make_repo(tmp_path / "plain", {"README.md": "# x\n"}, remote=None)
     cp = run(kit, target)
     flat = " ".join(cp.stdout.split())
-    assert "PROJECT_NAME not filled only the directory name" in flat
-    assert "TEST_CMD not filled" in flat
-    assert ph("PROJECT_NAME") in (target / "AGENTS.md").read_text()
+    assert "PROJECT_NAME plain default: the directory name; change it with --set" in flat
+    assert "TEST_CMD not filled" in flat  # a test command is never a default
+    assert (target / "AGENTS.md").read_text().startswith("# plain\n")
+    assert ph("TEST_CMD") in (target / "AGENTS.md").read_text()
     other = make_repo(tmp_path / "other", {"pyproject.toml": '[project]\nname = "w"\n'}, remote=None)
     cp = run(kit, other, "--no-infer")
     assert "inference: off" in cp.stdout and ph("PROJECT_NAME") in (other / "AGENTS.md").read_text()
@@ -531,17 +532,46 @@ def test_set_rejects_a_malformed_value_and_check(tmp_path):
     assert not (target / "AGENTS.md").exists()
 
 
-def test_the_real_core_install_leaves_two_blanks(tmp_path):
+def test_the_real_core_install_leaves_no_blanks_and_names_each_default(tmp_path):
     target = make_repo(tmp_path / "widget", {"pyproject.toml": '[project]\nname = "widget"\n',
                                              "tests/test_a.py": "def test_a():\n    assert True\n"}, remote=None)
-    cp = subprocess.run([sys.executable, str(KIT / "install.py"), str(target)], capture_output=True, text=True,
-                        env=GIT_ENV)
+    install = [sys.executable, str(KIT / "install.py"), str(target)]
+    cp = subprocess.run(install, capture_output=True, text=True, env=GIT_ENV)
     assert cp.returncode == 0, cp.stdout + cp.stderr
-    assert "2 placeholders to fill" in cp.stdout, cp.stdout
-    tail = cp.stdout.split("2 placeholders to fill")[1]
-    assert [l.split()[0] for l in tail.splitlines() if l.strip().startswith(OPEN)] == [
-        ph("BRAKE_LOCATION"), ph("BRANCH_PREFIX")]
+    assert "no unfilled placeholders in the installed templates" in cp.stdout, cp.stdout
+    flat = " ".join(cp.stdout.split())
+    assert "BRANCH_PREFIX agent default: the kit's example; change it with --set" in flat
+    assert ("BRAKE_LOCATION a BRAKE file at the repository root; any maintainer default: the kit's example"
+            in flat)
+    assert "PROJECT_NAME widget from pyproject.toml" in flat  # a found value wins over the default
+    agents = (target / "AGENTS.md").read_text()
+    assert "under `agent/`" in agents and "a BRAKE file at the repository root; any maintainer" in agents
     assert (target / ORDERS).is_file() and f"wrote      {ORDERS}" in cp.stdout
+    check = subprocess.run(install + ["--check"], capture_output=True, text=True, env=GIT_ENV)
+    assert check.returncode == 0 and "clear" in check.stdout, check.stdout
+
+
+def test_no_infer_fills_no_default_and_check_still_fails(tmp_path):
+    target = make_repo(tmp_path / "widget", {"README.md": "# x\n"}, remote=None)
+    install = [sys.executable, str(KIT / "install.py"), str(target)]
+    cp = subprocess.run(install + ["--no-infer"], capture_output=True, text=True, env=GIT_ENV)
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    tail = cp.stdout.split("placeholders to fill")[1]
+    listed = [l.split()[0] for l in tail.splitlines() if l.strip().startswith(OPEN)]
+    for name in ("BRAKE_LOCATION", "BRANCH_PREFIX", "PROJECT_NAME"):
+        assert ph(name) in listed, (name, listed)
+    check = subprocess.run(install + ["--check"], capture_output=True, text=True, env=GIT_ENV)
+    assert check.returncode == 1 and "breach" in check.stdout and ph("BRANCH_PREFIX") in check.stdout
+
+
+def test_set_wins_over_a_default(tmp_path):
+    target = make_repo(tmp_path / "widget", {"README.md": "# x\n"}, remote=None)
+    cp = subprocess.run([sys.executable, str(KIT / "install.py"), str(target), "--set", "BRANCH_PREFIX=lane"],
+                        capture_output=True, text=True, env=GIT_ENV)
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    flat = " ".join(cp.stdout.split())
+    assert "BRANCH_PREFIX lane from --set" in flat and "BRANCH_PREFIX agent" not in flat
+    assert "under `lane/`" in (target / "AGENTS.md").read_text()
 
 
 # ------------------------------------------------------------- round 9: --set fills an existing file (decision 57)
@@ -594,3 +624,95 @@ def test_inference_alone_still_never_edits_an_existing_file(tmp_path):
     cp = run(kit, target)
     assert "  filled     " not in cp.stdout and (target / "AGENTS.md").read_text() == before
     assert ph("PROJECT_NAME") in before
+
+
+# ------------------------------------------------------------- the front door: --commit
+
+INSTALLER = "ai-native-sdlc installer"
+
+
+def real_install(target, *args, env=None):
+    return subprocess.run([sys.executable, str(KIT / "install.py"), str(target), *map(str, args)],
+                          capture_output=True, text=True, env=env or GIT_ENV)
+
+
+def repo_with_remote(tmp_path, name="app"):
+    target = make_repo(tmp_path / name, {"README.md": "# app\n"}, remote=None)
+    bare = tmp_path / f"{name}.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, env=GIT_ENV)
+    git(target, "remote", "add", "origin", str(bare))
+    git(target, "push", "-q", "-u", "origin", "main")
+    git(target, "remote", "set-head", "origin", "main")
+    return target
+
+
+def test_commit_makes_the_install_commit_and_its_first_push_passes_the_hook(tmp_path):
+    target = repo_with_remote(tmp_path)
+    git(target, "config", "user.name", "Dana")
+    (target / "scratch.txt").write_text("not the kit's\n")
+    (target / "staged.txt").write_text("someone's work in progress\n")
+    git(target, "add", "staged.txt")
+    cp = real_install(target, "--hook", "--commit", "--test-command", "true")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    assert f"by {INSTALLER} <installer@localhost>, with Approved-by: Dana" in cp.stdout
+    assert git(target, "log", "-1", "--format=%an <%ae>|%cn").strip() == f"{INSTALLER} <installer@localhost>|{INSTALLER}"
+    assert git(target, "log", "-1", "--format=%(trailers:key=Approved-by,valueonly)").strip() == "Dana"
+    files = set(git(target, "show", "--name-only", "--format=", "HEAD").split())
+    assert {"AGENTS.md", ".sdlc/stop-paths", ".sdlc/digest.py", "docs/standing-orders.md"} <= files
+    assert "scratch.txt" not in files and "staged.txt" not in files  # never git add -A
+    assert git(target, "diff", "--cached", "--name-only").split() == ["staged.txt"]  # still staged, still yours
+    git(target, "reset", "-q", "staged.txt")
+    env = {k: v for k, v in GIT_ENV.items() if k != "SDLC_APPROVED"}
+    push = subprocess.run(["git", "-C", str(target), "push", "origin", "main"], capture_output=True, text=True,
+                          env=env)
+    assert push.returncode == 0, push.stderr
+    assert "stop classes: 1 commit(s) approved by an Approved-by: trailer" in push.stderr
+    again = real_install(target, "--commit")
+    assert again.returncode == 0 and "commit: nothing to commit" in again.stdout
+    assert git(target, "log", "-1", "--format=%s").startswith("Install the AI-Native SDLC Kit")
+
+
+def test_the_hook_would_block_the_same_commit_approved_by_its_author(tmp_path):
+    # The control for the test above: the trailer counts only because the installer is not the approver.
+    target = repo_with_remote(tmp_path)
+    cp = real_install(target, "--hook", "--test-command", "true")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    git(target, "add", "-A")
+    git(target, "commit", "-q", "-m", "install\n\nApproved-by: t")  # t is the author here
+    push = subprocess.run(["git", "-C", str(target), "push", "origin", "main"], capture_output=True, text=True,
+                          env={k: v for k, v in GIT_ENV.items() if k != "SDLC_APPROVED"})
+    assert push.returncode != 0 and "approved by its own author" in push.stderr
+
+
+def test_commit_refuses_with_no_person_to_approve_and_writes_nothing(tmp_path):
+    target = make_repo(tmp_path / "app", {"README.md": "# app\n"}, remote=None)  # no user.name set
+    for args, why in ((["--commit"], "no approver"),
+                      (["--commit", "--approver", INSTALLER], "the installer's own identity"),
+                      (["--commit", "--approver", "INSTALLER@localhost"], "the installer's own identity"),
+                      (["--commit", "--approver", f"{INSTALLER.upper()} <x@example.com>"],
+                       "the installer's own identity")):
+        cp = real_install(target, *args)
+        assert cp.returncode == 1 and "--commit refused" in cp.stdout and why in cp.stdout, (args, cp.stdout)
+        assert "Nothing was written" in cp.stdout and not (target / "AGENTS.md").exists()
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    cp = real_install(plain, "--commit", "--approver", "Dana")
+    assert cp.returncode == 1 and "not inside a git work tree" in cp.stdout and not any(plain.iterdir())
+    cp = real_install(target, "--approver", "Dana")
+    assert cp.returncode == 2 and "--approver goes with --commit" in cp.stderr
+    cp = real_install(target, "--check", "--commit")
+    assert cp.returncode == 2 and "--commit" in cp.stderr
+
+
+def test_commit_takes_the_approver_flag_and_commits_only_what_it_wrote(tmp_path):
+    target = make_repo(tmp_path / "app", {"README.md": "# app\n"}, remote=None)
+    (target / "AGENTS.md").write_text("# ours\n")
+    git(target, "add", "AGENTS.md")
+    git(target, "commit", "-q", "-m", "our brief")
+    (target / "AGENTS.md").write_text("# ours, edited, not committed\n")
+    cp = real_install(target, "--commit", "--approver", "Pat Lee")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    assert "kept       AGENTS.md" in cp.stdout and "Approved-by: Pat Lee" in cp.stdout
+    files = git(target, "show", "--name-only", "--format=", "HEAD").split()
+    assert "AGENTS.md" not in files and "CLAUDE.md" in files  # a kept file is yours: never committed
+    assert git(target, "status", "--porcelain").split() == ["M", "AGENTS.md"]

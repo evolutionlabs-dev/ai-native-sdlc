@@ -20,30 +20,51 @@ incident behind each rule that is new in 3.0.
 
 ## 1. Install the core
 
-From a git clone or an unzipped release:
+**See it work first.** From a git clone or an unzipped release:
 
 ```bash
-./install.sh /path/to/your-repo
+./install.sh --demo
+```
+
+It needs only git and Python. In a few seconds, in a new temporary
+directory, it installs the kit and the hook into a tiny project and
+plays five steps: an agent pushes a failing test (blocked), fixes it
+(through), changes a public page (blocked: it needs you), you approve it
+(through), and the digest shows what landed. It never touches your
+repositories, and it removes the directory when done (`--keep` keeps
+it). It exits non-zero if any step misbehaves, so CI can run it too.
+
+**Then install into your repository:**
+
+```bash
+./install.sh /path/to/your-repo --hook --commit
 ```
 
 It copies `AGENTS.md` and `CLAUDE.md` to the root, the core routines to
 `.claude/commands/`, and these guides to `docs/ai-native-sdlc/`. Then it
-does two things:
+does three things:
 
 1. **Infers what it can.** It fills `{{PROJECT_NAME}}`,
    `{{DEFAULT_BRANCH}}` and `{{TEST_CMD}}` when it can infer them with
    confidence, from your git remote and branches and from files such as
    `pyproject.toml`, `package.json`, a `Makefile`, `Cargo.toml` or
    `go.mod`. It prints each value with its source. It fills only files
-   it is newly writing, never one you changed. `--no-infer` skips this.
-2. **Lists what is left.** The core has six placeholders; a default
-   install fills four (the standing-orders path defaults to
-   `docs/standing-orders.md`, with a stub written there) and leaves two.
-   `--set NAME=VALUE` fills any of them. The table at the end of this page
-   explains each.
+   it is newly writing, never one you changed.
+2. **Fills the rest with defaults.** When nothing better is found, the
+   project name is the directory's name, the branch prefix is `agent`,
+   the brake is "a BRAKE file at the repository root; any maintainer",
+   and the standing orders go to `docs/standing-orders.md`, with a stub
+   written there. Each prints as "default". So a default install leaves
+   no blank, unless no test command was found. `--set NAME=VALUE`
+   changes any of them. `--no-infer` turns inference and defaults off.
+   The table at the end of this page explains each placeholder.
+3. **Commits the install,** with `--commit`. See "Your first push" in
+   the next section.
 
 Other options:
 
+- `--commit` makes the install commit itself; `--approver NAME` names
+  who approves it.
 - `--check` writes nothing. It exits 0 when no placeholder is left in
   the installed files, modules included, and the modules block is
   current (clear); 1 otherwise (breach); and 2 when there is no
@@ -119,15 +140,25 @@ instead) or when no test command is known (pass `--test-command
 '<cmd>'`). A hook from an older kit is upgraded.
 
 The hook guards its own rules. A commit that changes `.sdlc/stop-paths`
-or `.sdlc/digest.py` is a stop class ("gate change"), so your first push
-after installing needs a person. Stop paths are read from the default
-branch on the remote as well as from the working copy, so a branch cannot
-empty the list to slip through. An `Approved-by:` whose name or email is
-the commit's own author does not count, and neither does `SDLC_APPROVED`
-set to the author. So give each agent its own git identity (the `/lane`
-prompt shows how), and approve under a name that is yours, not an
-agent's. Working alone, commit under one identity and approve under
-another, or ask someone else.
+or `.sdlc/digest.py` is a stop class ("gate change"). Stop paths are read
+from the default branch on the remote as well as from the working copy,
+so a branch cannot empty the list to slip through. An `Approved-by:`
+whose name or email is the commit's own author does not count, and
+neither does `SDLC_APPROVED` set to the author. So give each agent its
+own git identity (the `/lane` prompt shows how), and approve under a name
+that is yours, not an agent's.
+
+**Your first push.** The install commit is a gate change, so it needs a
+person. With `--commit`, the installer makes that commit itself, as
+`ai-native-sdlc installer <installer@localhost>`, with an `Approved-by:`
+trailer naming you: `--approver NAME`, else your `git config user.name`.
+You are not its author, so the hook counts your approval and the first
+push goes through. It commits only the files it wrote, never
+`git add -A`; work you had staged stays staged. It refuses, and writes
+nothing, when no name is known or the name is the installer's own.
+Without `--commit`, commit the files yourself, then approve under a name
+that is not the commit's author: amend from another identity, push with
+`SDLC_APPROVED=<that name>`, or ask someone else.
 
 Know its limits. The hook stops mistakes, not a determined agent: an
 agent can write `Approved-by:` under a name not its own, edit the
@@ -329,17 +360,18 @@ Starting from zero, with no issues, labels or history? Read
 Every `{{PLACEHOLDER}}` in `templates/` and in these guides. "Needed by"
 says which install uses it: `core`, a module name, or `guide` for one
 that only a guide mentions. Fill only the rows for what you installed.
-The installer lists the unfilled ones it copied, and
-`./install.sh --check <target>` fails while any is left.
+The installer prints each value it filled, with its source, and lists
+the unfilled ones it copied. `./install.sh <target> --check` fails while
+any is left.
 
 | Placeholder | Needed by | Meaning | Example |
 |---|---|---|---|
-| `{{PROJECT_NAME}}` | core | Your project's name, used in the brief's title. Filled by the installer when it can infer it. | `Acme Data Platform` |
+| `{{PROJECT_NAME}}` | core | Your project's name, used in the brief's title. Filled by the installer: inferred, else the directory's name. | `Acme Data Platform` |
 | `{{DEFAULT_BRANCH}}` | core | The shared main branch. Filled by the installer when it can infer it. | `main` |
 | `{{TEST_CMD}}` | core | The one command that runs your tests, the same for every agent, the hook and CI. Filled by the installer when it can infer it. 2.0 called it `TEST_RUNNER`. | `python -m pytest` or `npm test` |
-| `{{BRANCH_PREFIX}}` | core | The prefix for agent work branches. | `agent` |
-| `{{BRAKE_LOCATION}}` | core | Where the out-of-band brake lives, and who may pull it. | `a BRAKE file at the repository root; any maintainer` |
-| `{{STANDING_ORDERS_PATH}}` | core | Where the standing orders (the dated rulings every seat reads) live. | `docs/standing-orders.md` |
+| `{{BRANCH_PREFIX}}` | core | The prefix for agent work branches. The installer's default is the example. | `agent` |
+| `{{BRAKE_LOCATION}}` | core | Where the out-of-band brake lives, and who may pull it. The installer's default is the example. | `a BRAKE file at the repository root; any maintainer` |
+| `{{STANDING_ORDERS_PATH}}` | core | Where the standing orders (the dated rulings every seat reads) live. The installer's default is the example. | `docs/standing-orders.md` |
 | `{{CAPABILITY_AUDIT_CMD}}` | fleet, quality | Checks a file against the capability registry for local copies of shared tools. | `python -m tools.capability_audit` |
 | `{{DONE_FLOOR}}` | done | The shortest hold, in days, before a change may be called DONE. Write its reason beside it. | `7` (a weekly job runs at least once) |
 | `{{DONE_CAP}}` | done | The longest hold, in days; past it, report "extended watch". Write its reason beside it. | `30` (longer than any release cycle) |

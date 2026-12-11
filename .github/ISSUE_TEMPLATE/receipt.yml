@@ -1,0 +1,33 @@
+name: What broke in my fleet
+description: A receipt. Something went wrong with your agents that a rule should have caught.
+labels: ["receipt"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        This is the most useful thing you can send. Generalise it: no names of
+        people, customers, products or repositories, and no numbers that
+        identify anything.
+  - type: textarea
+    id: incident
+    attributes:
+      label: What went wrong, in one plain sentence
+      placeholder: A daily summary reported nothing shipped on a day with many merges, because its reader could not see the merge log.
+    validations:
+      required: true
+  - type: textarea
+    id: rule
+    attributes:
+      label: What the rule should have said
+    validations:
+      required: true
+  - type: dropdown
+    id: seen
+    attributes:
+      label: How often did you see it?
+      options:
+        - observed once
+        - observed repeatedly
+        - inferred
+    validations:
+      required: true
