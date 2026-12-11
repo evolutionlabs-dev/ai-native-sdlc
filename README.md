@@ -259,6 +259,6 @@ The Attention Factory repository arrives with 3.0.
 
 ## Licence
 
-MIT, for the code and the written method alike: [LICENSE-MIT.txt](LICENSE-MIT.txt).
+MIT, for the code and the written method alike: [LICENSE](LICENSE).
 [LICENSE-DECISION.md](LICENSE-DECISION.md) records why, and which licence
 covers what. What changed in this release is in [CHANGELOG.md](CHANGELOG.md).

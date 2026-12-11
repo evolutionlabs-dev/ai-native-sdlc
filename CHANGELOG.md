@@ -131,7 +131,7 @@ Added:
   stored only as SHA-256 hashes, and a seeded canary must be caught
   before the scrub may read clear.
 - `scripts/build_dist.py`: a deterministic release zip and `SHA256SUMS`;
-  `--check` compares a fresh build with the committed one. CI runs the
+  `--check` builds it twice and proves the builds match. CI runs the
   gates on Python 3.11 and 3.12 with read-only permissions.
 - A root `AGENTS.md` for agents working on this repository, so the kit
   runs on its own method; `VERSION`; and `pyproject.toml`, which installs
@@ -216,6 +216,19 @@ Changed:
   it.
 - The 2.0.0 release files are gone from `dist/`; `build_dist.py` builds
   the release from the tree.
+- **Releases come from CI, not from the tree.** `dist/` is no longer
+  committed. On a `vX.Y.Z` tag, `.github/workflows/release.yml` runs
+  the three gates, checks the tag against `VERSION`, builds the zip,
+  and attaches it and `SHA256SUMS` to a GitHub Release, with notes
+  from this file (`scripts/release_notes.py`). Why: a zip in the tree
+  cannot be reviewed, and OpenSSF Scorecard's Binary-Artifacts and
+  Packaging checks expect CI to build and publish releases.
+  `build_dist.py --check` now builds twice and proves the builds match
+  and hold every shipped file. The `version` check reads `VERSION`,
+  the README and this file only. Both workflows pin their actions by
+  commit SHA.
+- **`LICENSE`, not `LICENSE-MIT.txt`.** Same text, renamed so GitHub
+  detects the licence at a glance. The release zip ships it.
 
 Withheld, deliberately:
 

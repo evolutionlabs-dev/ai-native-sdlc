@@ -115,7 +115,7 @@ def track(root: Path) -> None:
                    capture_output=True)
 
 
-def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: bool = True) -> Path:
+def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST) -> Path:
     write(root, "VERSION", "3.0.0\n")
     write(root, "README.md",
           "# Kit\n\n**Version 3.0.0.** See [the changelog](CHANGELOG.md).\n\n"
@@ -126,7 +126,7 @@ def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: 
           "# Changelog\n\n## 3.0.0\n\nRenamed the old seat to coordinator.\n\n"
           "## 2.0.0\n\nAdded the " + RETIRED + " charter.\n\n## 1.0.0\n\nFirst " + RETIRED_SHORT + ".\n")
     write(root, "CONTRIBUTING.md", "# Contributing\n\nKeep a placeholder as `" + ph("PLACEHOLDER") + "`.\n")
-    write(root, "LICENSE-MIT.txt", "MIT License\n\nCopyright (c) 2026 Example Holder\n")
+    write(root, "LICENSE", "MIT License\n\nCopyright (c) 2026 Example Holder\n")
     write(root, "LICENSE-DECISION.md", "# Licence\n\nMIT.\n")
     write(root, "AGENTS.md", "# Brief for this repo\n\nRun the gates.\n")
     write(root, "adopt.py", "TEMPLATE_KEYS = ['" + ph("DEFAULT_BRANCH") + "']\n")
@@ -170,8 +170,6 @@ def make_good_tree(root: Path, scrub_list: Path | None = SCRUB_LIST, with_dist: 
         (root / "scripts").mkdir(parents=True, exist_ok=True)
         shutil.copy(scrub_list, root / "scripts" / "scrub_terms.sha256")
     track(root)
-    if with_dist:
-        build_dist.build(root, root / "dist")
     return root
 
 
@@ -260,19 +258,16 @@ def test_changelog_top_heading_mismatch_breaches(good: Path):
     assert result(good, "version").status == "BREACH"
 
 
-def test_old_dist_file_breaches_and_is_named(good: Path):
-    write(good, "dist/ai-native-sdlc-2.0.0.zip", "old")
+def test_version_never_needs_dist_in_a_clone(good: Path):
+    assert (good / ".git").exists() and not (good / "dist").exists()
     r = result(good, "version")
-    assert r.status == "BREACH"
-    assert any("2.0.0" in d and "git rm" in d for d in r.details)
+    assert r.status == "CLEAR"
+    assert r.reason == "VERSION, README and CHANGELOG agree on 3.0.0"
 
 
-def test_tampered_zip_fails_its_checksum(good: Path):
-    z = good / "dist" / "ai-native-sdlc-3.0.0.zip"
-    z.write_bytes(z.read_bytes() + b"x")
-    r = result(good, "version")
-    assert r.status == "BREACH"
-    assert any("SHA256SUMS does not match" in d for d in r.details)
+def test_version_ignores_a_local_dist(good: Path):
+    write(good, "dist/ai-native-sdlc-2.0.0.zip", "old")  # dist/ is built locally, never committed
+    assert result(good, "version").status == "CLEAR"
 
 
 def test_missing_layer_line_breaches(good: Path):
@@ -304,10 +299,10 @@ def test_undocumented_placeholder_breaches(good: Path):
 
 
 def test_stray_placeholder_outside_templates_breaches(good: Path):
-    write(good, "LICENSE-MIT.txt", "Copyright (c) 2026 " + ph("COPYRIGHT_HOLDER") + "\n")
+    write(good, "LICENSE", "Copyright (c) 2026 " + ph("COPYRIGHT_HOLDER") + "\n")
     r = result(good, "placeholders")
     assert r.status == "BREACH"
-    assert any(d.startswith("LICENSE-MIT.txt:1") for d in r.details)
+    assert any(d.startswith("LICENSE:1") for d in r.details)
 
 
 def test_readme_placeholder_outside_code_breaches(good: Path):
@@ -476,7 +471,7 @@ def test_missing_input_is_cannot_measure(good: Path, check: str, remove: str):
     assert r.status == "CANNOT-MEASURE", (check, r)
 
 
-@pytest.mark.parametrize("remove", ["README.md", "CHANGELOG.md", "dist"])
+@pytest.mark.parametrize("remove", ["README.md", "CHANGELOG.md"])
 def test_missing_version_source_is_cannot_measure(good: Path, remove: str):
     target = good / remove
     shutil.rmtree(target) if target.is_dir() else target.unlink()
@@ -521,7 +516,7 @@ def test_allow_cannot_measure_does_not_hide_a_breach(good: Path):
 # ------------------------------------------------------------- build_dist
 
 def test_build_is_byte_identical_twice(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    root = make_good_tree(tmp_path / "kit")
     z1, s1, _ = build_dist.build(root, tmp_path / "out1")
     z2, s2, _ = build_dist.build(root, tmp_path / "out2")
     assert z1.read_bytes() == z2.read_bytes()
@@ -532,7 +527,7 @@ def test_build_is_byte_identical_twice(tmp_path: Path):
 
 
 def test_build_layout_is_sorted_fixed_and_scoped(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    root = make_good_tree(tmp_path / "kit")
     write(root, "tests/test_x.py", "def test(): pass\n")
     write(root, "scripts/tool", "#!/bin/sh\necho hi\n")
     track(root)
@@ -548,7 +543,7 @@ def test_build_layout_is_sorted_fixed_and_scoped(tmp_path: Path):
     assert names == sorted(names)
     assert all(n.startswith("ai-native-sdlc-3.0.0/") for n in names)
     rels = {n.split("/", 1)[1] for n in names}
-    assert {"VERSION", "README.md", "AGENTS.md", "adopt.py", "install.sh", "templates/AGENTS.md",
+    assert {"VERSION", "README.md", "LICENSE", "AGENTS.md", "adopt.py", "install.sh", "templates/AGENTS.md",
             "templates/modules/succession/commands/succession.md", "docs/getting-started.md", "sdlc/__init__.py",
             "scripts/kit_check.py", "scripts/scrub_terms.sha256", "tests/test_kit.py", "tests/test_x.py",
             ".github/workflows/ci.yml", "pyproject.toml", ".gitattributes", "sdlc/rules/upstream.yaml"} <= rels
@@ -564,52 +559,121 @@ def test_build_layout_is_sorted_fixed_and_scoped(tmp_path: Path):
 
 
 def test_build_never_deletes_old_dist_files(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    root = make_good_tree(tmp_path / "kit")
     old = write(root, "dist/Old Kit v2.0.0.zip", "old release")
     proc = subprocess.run([sys.executable, str(BUILD_DIST), "--root", str(root)],
                           capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     assert old.read_text() == "old release"
-    assert "git rm" in proc.stdout
+    assert "remove it by hand" in proc.stdout
 
 
-def test_build_check_passes_when_current_and_fails_when_stale(tmp_path: Path):
+def test_build_check_is_clear_without_a_committed_dist(tmp_path: Path):
     root = make_good_tree(tmp_path / "kit")
-    cmd = [sys.executable, str(BUILD_DIST), "--root", str(root), "--check"]
-    assert subprocess.run(cmd, capture_output=True, text=True).returncode == 0
-    p = root / "docs" / "getting-started.md"
-    p.write_text(p.read_text() + "\nOne more line.\n")
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    assert proc.returncode == 1
-    assert "differs" in proc.stdout
+    proc = subprocess.run([sys.executable, str(BUILD_DIST), "--root", str(root), "--check"],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout
+    assert proc.stdout.startswith("CLEAR   ai-native-sdlc-3.0.0.zip builds the same twice")
+    assert not (root / "dist").exists()  # --check builds in temp dirs only
 
 
-def test_build_check_fails_when_dist_missing(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
+def test_build_check_breaches_on_a_nondeterministic_build(tmp_path: Path, monkeypatch):
+    root = make_good_tree(tmp_path / "kit")
+    real, calls = build_dist.build, []
+
+    def clock_build(r, out):  # a build that stamps entries with the time it ran
+        calls.append(out)
+        monkeypatch.setattr(build_dist, "FIXED_TIME", (2026, 12, 10, 0, 0, 2 * len(calls)))
+        return real(r, out)
+
+    monkeypatch.setattr(build_dist, "build", clock_build)
+    state, lines = build_dist.check(root)
+    assert state == "breach" and len(calls) == 2
+    assert any("not deterministic" in ln for ln in lines)
+
+
+def _rewrite(zpath: Path, sums: Path, edit) -> None:
+    """Rewrite a built zip through edit(entries) and refresh SHA256SUMS to match it."""
+    with zipfile.ZipFile(zpath) as zf:
+        entries = [(i, zf.read(i)) for i in zf.infolist()]
+    entries = edit(entries)
+    with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_STORED) as zf:
+        for info, data in entries:
+            zf.writestr(info, data)
+    sums.write_text(f"{hashlib.sha256(zpath.read_bytes()).hexdigest()}  {zpath.name}\n")
+
+
+PREFIX = "ai-native-sdlc-3.0.0/"
+BAD_BUILDS = {
+    "LICENSE is shipped but missing from the zip":
+        lambda es: [(i, d) for i, d in es if i.filename != PREFIX + "LICENSE"],
+    "README.md in the zip differs from the tree":
+        lambda es: [(i, d + b"x" if i.filename == PREFIX + "README.md" else d) for i, d in es],
+    "ai-native-sdlc-3.0.0/notes.md is in the zip but is not a shipped file":
+        lambda es: es + [(zipfile.ZipInfo(PREFIX + "notes.md", date_time=(2026, 12, 10, 0, 0, 0)), b"x")],
+}
+
+
+@pytest.mark.parametrize("needle", sorted(BAD_BUILDS))
+def test_build_check_breaches_when_the_zip_does_not_hold_the_shipped_files(tmp_path: Path, monkeypatch,
+                                                                           needle: str):
+    root = make_good_tree(tmp_path / "kit")
+    real = build_dist.build
+
+    def bad_build(r, out):  # deterministic, so only the content check can catch it
+        zpath, sums, files = real(r, out)
+        _rewrite(zpath, sums, BAD_BUILDS[needle])
+        return zpath, sums, files
+
+    monkeypatch.setattr(build_dist, "build", bad_build)
+    state, lines = build_dist.check(root)
+    assert state == "breach"
+    assert lines == [needle]
+
+
+def test_build_check_breaches_when_sha256sums_does_not_match(tmp_path: Path, monkeypatch):
+    root = make_good_tree(tmp_path / "kit")
+    real = build_dist.build
+
+    def bad_sums(r, out):
+        zpath, sums, files = real(r, out)
+        sums.write_text("0" * 64 + f"  {zpath.name}\n")
+        return zpath, sums, files
+
+    monkeypatch.setattr(build_dist, "build", bad_sums)
+    state, lines = build_dist.check(root)
+    assert state == "breach"
+    assert lines == ["SHA256SUMS does not name ai-native-sdlc-3.0.0.zip with its digest"]
+
+
+def test_build_check_breaches_when_a_tracked_file_is_gone(tmp_path: Path):
+    root = make_good_tree(tmp_path / "kit")
+    (root / "docs" / "getting-started.md").unlink()
     proc = subprocess.run([sys.executable, str(BUILD_DIST), "--root", str(root), "--check"],
                           capture_output=True, text=True)
     assert proc.returncode == 1
-    assert "not committed" in proc.stdout
+    assert "BREACH  build_dist: tracked but missing from the work tree: docs/getting-started.md" in proc.stdout
 
 
 def test_build_refuses_without_version(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    root = make_good_tree(tmp_path / "kit")
     (root / "VERSION").unlink()
     with pytest.raises(SystemExit):
         build_dist.build(root, tmp_path / "out")
 
 
 def test_build_refuses_outside_a_git_work_tree(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    root = make_good_tree(tmp_path / "kit")
     shutil.rmtree(root / ".git")
     with pytest.raises(SystemExit, match="not a git work tree"):
         build_dist.build(root, tmp_path / "out")
 
 
-def test_build_refuses_when_a_required_part_is_not_tracked(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
-    subprocess.run(["git", "-C", str(root), "rm", "-q", "--cached", "-r", "tests"], check=True, env=GIT_ENV)
-    with pytest.raises(SystemExit, match="tests/"):
+@pytest.mark.parametrize("part, needle", [("tests", "tests/"), ("LICENSE", "LICENSE")])
+def test_build_refuses_when_a_required_part_is_not_tracked(tmp_path: Path, part: str, needle: str):
+    root = make_good_tree(tmp_path / "kit")
+    subprocess.run(["git", "-C", str(root), "rm", "-q", "--cached", "-r", part], check=True, env=GIT_ENV)
+    with pytest.raises(SystemExit, match=needle):
         build_dist.build(root, tmp_path / "out")
 
 
@@ -734,26 +798,12 @@ def test_statements_without_the_brief_is_cannot_measure(good: Path):
     assert result(good, "statements").status == "CANNOT-MEASURE"
 
 
-def test_dist_messages_name_a_maintainer_not_a_house_seat(good: Path):
-    write(good, "dist/ai-native-sdlc-2.0.0.zip", "old")
-    r = result(good, "version")
-    assert any("a maintainer must git rm it" in d for d in r.details)
-
-
 # ------------------------------------------------------------- version outside a clone
 
-def test_unpacked_release_without_dist_reads_clear_and_says_dist_not_checked(good: Path):
-    shutil.rmtree(good / "dist")
+def test_unpacked_release_reads_clear(good: Path):
     shutil.rmtree(good / ".git")  # what an unzipped release looks like
     r = result(good, "version")
     assert r.status == "CLEAR"
-    assert "dist/ not checked" in r.reason
-
-
-def test_clone_without_dist_cannot_measure(good: Path):
-    shutil.rmtree(good / "dist")
-    assert (good / ".git").exists()
-    assert result(good, "version").status == "CANNOT-MEASURE"
 
 
 # ------------------------------------------------------------- round 3: core and modules
@@ -887,7 +937,7 @@ def test_installed_module_paths_resolve_to_the_module_brief(good: Path):
 
 
 def test_build_refuses_when_modules_are_not_tracked(tmp_path: Path):
-    root = make_good_tree(tmp_path / "kit", with_dist=False)
+    root = make_good_tree(tmp_path / "kit")
     subprocess.run(["git", "-C", str(root), "rm", "-q", "--cached", "-r", "templates/modules"], check=True,
                    env=GIT_ENV)
     with pytest.raises(SystemExit, match="templates/modules/"):

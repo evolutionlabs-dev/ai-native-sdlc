@@ -202,49 +202,14 @@ def check_version(root: Path) -> Result:
             elif m.group(0) != version:
                 problems.append(f"top CHANGELOG heading is {m.group(0)}, VERSION says {version}")
 
-    dist = root / "dist"
-    expected_zip = f"ai-native-sdlc-{version}.zip"
-    dist_skipped = False
-    if not dist.is_dir():
-        if (root / ".git").exists():
-            missing.append("dist/ folder")
-        else:
-            dist_skipped = True  # an unpacked release carries no dist/; the dist half does not apply
-    else:
-        names = sorted(p.name for p in dist.iterdir() if p.is_file() and not p.name.startswith("."))
-        if expected_zip not in names:
-            problems.append(f"dist/{expected_zip} is missing (run scripts/build_dist.py)")
-        if "SHA256SUMS" not in names:
-            problems.append("dist/SHA256SUMS is missing (run scripts/build_dist.py)")
-        for n in names:
-            if n in (expected_zip, "SHA256SUMS"):
-                continue
-            vs = SEMVER_RE.findall(n)
-            if any(v != version for v in vs):
-                problems.append(f"dist/{n} carries another version; a maintainer must git rm it")
-            else:
-                problems.append(f"dist/{n} is not a release file this version builds")
-        sums = dist / "SHA256SUMS"
-        if sums.is_file():
-            for line in sums.read_text(encoding="utf-8").splitlines():
-                parts = line.split()
-                if len(parts) != 2:
-                    continue
-                digest, fname = parts[0], parts[1].lstrip("*")
-                target = dist / fname
-                if not target.is_file():
-                    problems.append(f"SHA256SUMS lists {fname}, which is not in dist/")
-                elif hashlib.sha256(target.read_bytes()).hexdigest() != digest:
-                    problems.append(f"SHA256SUMS does not match dist/{fname}")
-
+    # dist/ is not read here. It is built, never committed: the release
+    # workflow builds it on a version tag, and build_dist.py --check proves
+    # the build.
     if problems:
         return Result(name, BREACH, f"{len(problems)} disagreement(s) with VERSION {version}", problems + missing)
     if missing:
         return Result(name, CANNOT, "could not read every version source", missing)
-    if dist_skipped:
-        return Result(name, CLEAR, f"VERSION, README and CHANGELOG agree on {version}; "
-                                   "dist/ not checked (an unpacked release carries none; clone only)")
-    return Result(name, CLEAR, f"VERSION, README, CHANGELOG and dist agree on {version}")
+    return Result(name, CLEAR, f"VERSION, README and CHANGELOG agree on {version}")
 
 
 # ---------------------------------------------------------------- 2 layers

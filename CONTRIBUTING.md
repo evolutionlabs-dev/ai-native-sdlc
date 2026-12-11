@@ -85,9 +85,11 @@ core and every module `brief.md`. Among its checks: `consistency` (the
 briefs and `upstream.yaml` agree on every rule's layer), `statements`
 (where the kit names the Attention Factory statements, all 15 appear,
 exactly and in order), the routine count (seven: three in the core,
-four in modules) and the core-size gate. If you changed anything that
-ships, rebuild the release with `python3 scripts/build_dist.py` and
-commit `dist/`. Red is not green, and neither is cannot-measure.
+four in modules) and the core-size gate. `build_dist --check` builds
+the release zip twice and proves both builds match and hold every
+shipped file. Do not commit `dist/`: a maintainer pushes a `vX.Y.Z`
+tag, and the release workflow builds the zip and attaches it to a
+GitHub Release. Red is not green, and neither is cannot-measure.
 
 **The seeded canary.** The scrub list in `scripts/scrub_terms.sha256`
 holds only SHA-256 hashes of never-public terms, and one of them is a
