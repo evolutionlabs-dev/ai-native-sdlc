@@ -30,7 +30,7 @@ Added:
 - **Install-time inference.** The installer fills `PROJECT_NAME`,
   `DEFAULT_BRANCH` and `TEST_CMD` when it can infer them with
   confidence, only in files it is newly writing, and prints each value
-  with its source. A default install leaves two placeholders.
+  with its source. Defaults fill the rest (see Changed).
   `--no-infer` skips it.
 - **`install.sh --hook`.** Writes a pre-push hook, plain `sh`, no kit
   and no pip. It blocks a push that carries a stop-class commit (a
@@ -61,11 +61,30 @@ Added:
   brief and routines, CI workflows, migrations and `.env*`; `--set` fills
   a placeholder still left in an existing file, token only.
 - **Fewer blanks, a measured share.** The standing-orders path defaults to
-  `docs/standing-orders.md` with a stub, so the core install leaves two
-  blanks; `--set NAME=VALUE` fills any. `--list-modules` shows each
+  `docs/standing-orders.md` with a stub, and defaults fill the rest (see
+  Changed); `--set NAME=VALUE` fills any. `--list-modules` shows each
   module's blanks and tools to build. The digest prints the share of
   commits it routed to you. `--hook` also works on a repository adopted with
   `adopt.py`.
+- **See it work first: `--demo`.** `./install.sh --demo` builds a
+  throwaway repository in a new temporary directory, installs the kit
+  and the hook there, and plays five steps in a few seconds: an agent's
+  failing test is blocked, its fix goes through, its change to a public
+  page waits for a person, that person's approval lets it through, and
+  the digest shows the result. It touches no repository of yours,
+  removes the directory unless `--keep`, and exits non-zero when a step
+  misbehaves, so CI can run it as a self-test. Why: a newcomer should
+  watch the hook block and pass before trusting it with a real
+  repository; reading about stop classes teaches less than seeing one.
+- **`--commit`: the installer commits its own install.** It stages only
+  the files it wrote, never `git add -A`, and commits them as
+  `ai-native-sdlc installer <installer@localhost>` with `Approved-by:`
+  naming the person who ran it (`--approver`, else `git config
+  user.name`). It refuses when no name is known or the name is the
+  installer's own. Why: the install commit is a gate change, so the
+  first push after installing was blocked, and a newcomer met the gate
+  as a failure. A neutral author lets that person approve under their
+  own name, which the hook counts. The manual path still works.
 - **The core-size gate.** `kit_check` fails if the core brief passes 10
   KB or 6 distinct placeholders, and any template line passes 80
   characters, so the size cannot be met by widening the wrap. A new rule goes to a module unless it
@@ -123,6 +142,16 @@ Added:
 
 Changed:
 
+- **No blanks by default.** When nothing better is found, the installer
+  fills `PROJECT_NAME` with the directory's name, `BRANCH_PREFIX` with
+  `agent` and `BRAKE_LOCATION` with the guide's example, and prints each
+  as "default" with its source. A default install now leaves no blank
+  unless no test command is found; `TEST_CMD` never gets a default.
+  `--no-infer` turns defaults off with inference, and `--check` still
+  fails while any placeholder is unfilled. Why: each blank was a question
+  every newcomer had to answer before the first session, and most gave
+  the guide's example; a printed default is easier to change than a
+  blank is to fill.
 - **Vendor-neutral, AGENTS.md first.** `templates/AGENTS.md` is the
   core brief; `templates/CLAUDE.md` is a three-line pointer to it. The
   routines install to `.claude/commands/` by default, and the docs say

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 """install.py: copy the kit's core brief, routines and guides into a repository.
 
+    ./install.sh --demo                             # see it work first, in a throwaway repo
+    ./install.sh <target-repo> --hook --commit      # the usual first install
     ./install.sh <target-repo>                      # the core: idempotent
     ./install.sh <target-repo> --with done,fleet    # add modules
     ./install.sh <target-repo> --all                # add every module
@@ -55,7 +57,12 @@ fills PROJECT_NAME, DEFAULT_BRANCH and TEST_CMD, but only when the value is
 found with confidence, and only in files it is writing now. Inference never
 edits an existing file. Each value is printed with its source.
 STANDING_ORDERS_PATH is the value already in the target's AGENTS.md, else
-docs/standing-orders.md (source "default"). --no-infer turns this off.
+docs/standing-orders.md (source "default"). When nothing better is found,
+defaults fill the rest, so a default install leaves no blank: PROJECT_NAME
+is the target directory's name, BRANCH_PREFIX is "agent", and
+BRAKE_LOCATION is "a BRAKE file at the repository root; any maintainer".
+Each prints as "default" with its source; change it with --set. TEST_CMD
+never gets a default. --no-infer turns inference and defaults off.
 --set NAME=VALUE (repeatable) fills any placeholder with your value, ahead of
 inference and with --no-infer too; --set TEST_CMD=... also names the hook's
 test command. Unlike inference, --set also fills a placeholder still unfilled
@@ -116,6 +123,28 @@ unless --force. With no test command known, the workflow is refused. Make
 both jobs required checks in branch protection. --ci works on an adopted
 repository too, and with --hook.
 
+Commit: --commit makes the install commit itself, after the files (and the
+hook, with --hook) are written, so the first push is not blocked. It stages
+only the files this run wrote, updated or filled, and the kit's own files
+it found unchanged; never a file you changed, and never git add -A. Work
+you had staged stays staged and out of the commit. The commit's author and
+committer are "ai-native-sdlc installer <installer@localhost>", and it
+carries "Approved-by: NAME", NAME from --approver, else the repository's
+git config user.name. The hook counts an approval only from someone other
+than the commit's author, so this one passes. --commit refuses, writing
+nothing, when the target is not in a git work tree, when no name is
+known, or when the name is the installer's own. With nothing new to
+commit it says so and exits 0. Without --commit, commit the files yourself
+and approve the commit under another name (see the guide).
+
+Demo: --demo builds a throwaway repository in a new temporary directory
+(never yours; a target, if given, is ignored), installs the kit and the
+hook there, and plays five steps: an agent pushes a failing test (blocked),
+fixes it (through), changes a stop path (blocked), you approve it
+(through), and the digest reads the result. It removes the directory
+unless --keep. Exit 0 when every step behaved as promised, 1 when one did
+not, 2 when git is missing: CI can run it as a self-test.
+
 --codeowners @HANDLE writes nothing. It prints a CODEOWNERS line for each
 active glob in .sdlc/stop-paths (billing/* becomes /billing/), for the
 server-side half: code-owner review plus branch protection.
@@ -142,9 +171,9 @@ the hook or the CI gate, plus .sdlc/stop-paths (when absent) and
 
 Exit: 0 installed (or nothing to do); 1 the target is not a directory,
 --commands-dir leaves the target, a module name is unknown, the target was
-adopted with adopt.py and neither --hook nor --ci was given, or the hook or
-the workflow was refused; 2 the kit is incomplete (no templates/ or no
-docs/, or no templates/ci/ for --ci).
+adopted with adopt.py and neither --hook nor --ci was given, or the hook,
+the workflow or the commit was refused; 2 the kit is incomplete (no
+templates/ or no docs/, or no templates/ci/ for --ci).
 
 This is the prose path. For the tool path (infer the repo, render a one-page
 AGENTS.md from rules as data, and grade it with the doctor), see adopt.py and
@@ -157,8 +186,10 @@ import hashlib
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path, PurePosixPath
 
@@ -393,10 +424,39 @@ def infer_values(target: Path, enabled: bool = True, test_command: str | None = 
             continue
         values[ph] = v.value  # infer already chose python or python3 by PATH
         rows.append((ph, v.value, v.source))
+    if enabled:
+        _fill_defaults(target, values, rows, sets)
     for ph, value in sets.items():
         values[ph] = value
         rows.append((ph, value, "from --set"))
     return values, rows, note
+
+
+# The value a slot gets when nothing better is found, so a default install
+# leaves no blank. Each is printed as "default" with its source; --set
+# changes it, and --no-infer turns defaults off with inference.
+DEFAULTS = {
+    "BRANCH_PREFIX": ("agent", "default: the kit's example"),
+    "BRAKE_LOCATION": ("a BRAKE file at the repository root; any maintainer", "default: the kit's example"),
+}
+
+
+def _fill_defaults(target: Path, values: dict, rows: list, sets: dict) -> None:
+    """Fill PROJECT_NAME (the directory's name), BRANCH_PREFIX and
+    BRAKE_LOCATION when neither --set nor inference gave them, replacing the
+    "not filled" row each had."""
+    name = Path(target).resolve().name
+    wanted = {"PROJECT_NAME": (name, "default: the directory name"), **DEFAULTS}
+    for ph, (value, src) in wanted.items():
+        if ph in sets or ph in values or not value:
+            continue
+        values[ph] = value
+        row = (ph, value, src + "; change it with --set")
+        at = next((i for i, r in enumerate(rows) if r[0] == ph), None)
+        if at is None:
+            rows.append(row)
+        else:
+            rows[at] = row  # in place of its "not filled" row
 
 
 def fill(text: str, values: dict[str, str]) -> str:
@@ -1399,6 +1459,282 @@ def codeowners(target: Path, owners: str) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- commit
+
+# --commit makes the install commit under this neutral identity, so the
+# person named in its Approved-by: trailer is never its author, and the
+# hook counts the approval.
+INSTALLER_NAME = "ai-native-sdlc installer"
+INSTALLER_EMAIL = "installer@localhost"
+VERSION_FILE = HERE / "VERSION"
+
+
+def _run_git(target: Path, *args: str, env: dict | None = None, stdin: str | None = None):
+    try:
+        return subprocess.run(["git", "-C", str(target), *args], capture_output=True, text=True,
+                              input=stdin, env=env, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(args, 127, "", f"git could not run ({exc})")
+
+
+def _is_installer(name: str) -> bool:
+    """True when name is the installer's name or email, any case, or a
+    "name <email>" naming either: the hook's own test for an author."""
+    v = name.strip().lower()
+    if not v:
+        return False
+    ids = {INSTALLER_NAME.lower(), INSTALLER_EMAIL.lower()}
+    m = re.match(r"^(.*?)\s*<([^>]*)>", v)
+    return v in ids or bool(m and (m.group(1).strip() in ids or m.group(2).strip() in ids))
+
+
+def commit_approver(target: Path, given: str | None) -> tuple[str | None, str]:
+    """(the name for Approved-by:, '') or (None, why --commit is refused).
+    Checked before anything is written."""
+    cp = _run_git(target, "rev-parse", "--is-inside-work-tree")
+    if cp.returncode != 0 or cp.stdout.strip() != "true":
+        return None, f"{target} is not inside a git work tree"
+    name = (given or "").strip()
+    source = "--approver"
+    if not name:
+        name = _run_git(target, "config", "user.name").stdout.strip()
+        source = "git config user.name"
+    if not name:
+        return None, ("no approver: pass --approver 'Your Name', or set git config user.name "
+                      "in the repository")
+    if "\n" in name or "\r" in name:
+        return None, "the approver must be one line"
+    if _is_installer(name):
+        return None, (f"the approver ({name}, from {source}) is the installer's own identity; "
+                      "an approval must name a person")
+    return name, ""
+
+
+def commit_paths(r: dict) -> list[str]:
+    """The files this run wrote, updated or filled, plus the kit's own files
+    it found unchanged (they may not be committed yet). Never a file that is
+    yours: one kept, your stop paths, or standing orders already there."""
+    orders = r.get("orders")
+    rels = list(r.get("written", [])) + list(r.get("updated", []))
+    rels += [rel for rel in r.get("unchanged", []) if rel != orders]
+    rels += [rel for _, rel in r.get("filled", [])]
+    if r.get("block") == "updated":
+        rels.append("AGENTS.md")
+    return list(dict.fromkeys(rels))
+
+
+def commit_install(target: Path, rels: list[str], approver: str) -> tuple[int, str]:
+    """Stage exactly rels and commit only them (other staged work stays
+    staged), authored and committed by the installer identity, with an
+    Approved-by: trailer naming approver. (exit code, message)."""
+    rels = [rel for rel in rels if (Path(target) / rel).is_file()]
+    if not rels:
+        return 0, "commit: nothing to commit (the installer wrote no file)."
+    add = _run_git(target, "add", "--", *rels)
+    if add.returncode != 0:
+        return 1, f"commit refused: git add failed: {add.stderr.strip()}. Nothing was committed."
+    if _run_git(target, "diff", "--cached", "--quiet", "--", *rels).returncode == 0:
+        return 0, "commit: nothing to commit (the installed files are already committed)."
+    try:
+        version = VERSION_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        version = ""
+    title = "Install the AI-Native SDLC Kit" + (f" {version}" if version else "")
+    message = (f"{title}\n\n"
+               "Committed by install.py --commit: the kit's brief, routines, guides\n"
+               "and gate files, and nothing else. The person who ran it approves it\n"
+               "below, so the hook lets the first push through.\n\n"
+               f"Approved-by: {approver}\n")
+    env = {**os.environ, "GIT_AUTHOR_NAME": INSTALLER_NAME, "GIT_AUTHOR_EMAIL": INSTALLER_EMAIL,
+           "GIT_COMMITTER_NAME": INSTALLER_NAME, "GIT_COMMITTER_EMAIL": INSTALLER_EMAIL}
+    cp = _run_git(target, "commit", "-q", "--only", "-F", "-", "--", *rels, env=env, stdin=message)
+    if cp.returncode != 0:
+        return 1, f"commit refused: git commit failed: {(cp.stderr or cp.stdout).strip()}"
+    sha = _run_git(target, "rev-parse", "--short", "HEAD").stdout.strip()
+    return 0, (f"commit: {sha} \"{title}\", {len(rels)} file(s), by {INSTALLER_NAME} "
+               f"<{INSTALLER_EMAIL}>, with Approved-by: {approver}. Push it as usual; the hook "
+               "counts that approval because you are not its author.")
+
+
+# ---------------------------------------------------------------- demo
+
+DEMO_CMD = "python3 -m unittest -q"
+DEMO_PRICE = "def total(prices):\n    return sum(prices)\n"
+DEMO_PRICE_FIXED = "def total(prices, discount=0):\n    return sum(prices) * (1 - discount)\n"
+DEMO_TEST = ("import unittest\n\nfrom price import total\n\n\n"
+             "class TestTotal(unittest.TestCase):\n"
+             "    def test_total(self):\n        self.assertEqual(total([2, 3]), 5)\n")
+DEMO_TEST_RED = DEMO_TEST + ("\n    def test_discount(self):\n"
+                             "        self.assertEqual(total([10, 10], discount=0.5), 10)\n")
+DEMO_PUBLIC = "docs/public/pricing.md"
+DEMO_AGENT = "agent-1"
+DEMO_HUMAN = "you"
+
+
+class DemoFailed(Exception):
+    """A demo step did not behave as the kit promises."""
+
+
+class _Demo:
+    def __init__(self, root: Path):
+        self.root = root
+        self.work = root / "shop"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "SDLC_APPROVED"}
+        # Your git config is never read: no global hooks path, signing or identity leaks in.
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
+                   PYTHONDONTWRITEBYTECODE="1")
+        self.env = env
+
+    def git(self, *args: str, agent: bool = False, stdin: str | None = None, cwd: Path | None = None) -> str:
+        env = dict(self.env)
+        if agent:
+            for k in ("AUTHOR", "COMMITTER"):
+                env[f"GIT_{k}_NAME"], env[f"GIT_{k}_EMAIL"] = DEMO_AGENT, f"{DEMO_AGENT}@example.com"
+        cp = subprocess.run(["git", "-C", str(cwd or self.work), *args], capture_output=True, text=True,
+                            input=stdin, env=env, timeout=60, check=False)
+        if cp.returncode != 0:
+            raise DemoFailed(f"git {' '.join(args)} failed: {(cp.stderr or cp.stdout).strip()}")
+        return cp.stdout
+
+    def write(self, rel: str, text: str) -> None:
+        p = self.work / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def push(self) -> tuple[bool, list[str]]:
+        """(went through, the hook's lines)."""
+        cp = subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin", "main"], capture_output=True,
+                            text=True, env=self.env, timeout=120, check=False)
+        lines = [line[len("pre-push: "):] for line in (cp.stdout + cp.stderr).splitlines()
+                 if line.startswith("pre-push: ")]
+        return cp.returncode == 0, lines
+
+
+def _cut(line: str, width: int = 96) -> str:
+    """One screen's width; run the command yourself for the whole line."""
+    return line if len(line) <= width else line[:width - 4].rstrip() + " ..."
+
+
+def _pick(lines: list[str], start: str) -> str:
+    return next((line for line in lines if line.startswith(start)), "")
+
+
+def _demo_steps(d: _Demo, say) -> None:
+    bare = d.root / "remote.git"
+    d.git("init", "-q", "--bare", str(bare), cwd=d.root)
+    d.git("symbolic-ref", "HEAD", "refs/heads/main", cwd=bare)
+    d.work.mkdir()
+    d.git("init", "-q")
+    d.git("symbolic-ref", "HEAD", "refs/heads/main")
+    for key, value in (("user.name", DEMO_HUMAN), ("user.email", f"{DEMO_HUMAN}@example.com"),
+                       ("core.hooksPath", str(d.work / ".git" / "hooks")), ("commit.gpgsign", "false")):
+        d.git("config", key, value)
+    d.write("price.py", DEMO_PRICE)
+    d.write("test_price.py", DEMO_TEST)
+    d.git("add", "price.py", "test_price.py")
+    d.git("commit", "-q", "-m", "Start the shop: a price total and its test")
+    start = d.git("rev-parse", "HEAD").strip()
+    d.git("remote", "add", "origin", str(bare))
+    d.git("push", "-q", "-u", "origin", "main")
+    d.git("remote", "set-head", "origin", "main")
+    say("Setup")
+    say("  a tiny Python project, 'shop', with one passing test and a local remote")
+
+    cmd = DEMO_CMD if shutil.which("python3") or not shutil.which("python") else "python" + DEMO_CMD[7:]
+    values, _, _ = infer_values(d.work, test_command=cmd)
+    r = install(d.work, values=values)
+    if "note" in r:
+        raise DemoFailed(f"install: {r['note']}")
+    stops = d.work / STOP_PATHS_REL
+    text = stops.read_text(encoding="utf-8")
+    on = text.replace("# docs/public/*", "docs/public/*", 1)
+    stops.write_text(on if on != text else text + "docs/public/*\n", encoding="utf-8")
+    code, msg = write_hook(d.work, cmd, explicit=True, default_branch="main")
+    if code:
+        raise DemoFailed(msg)
+    say("  installed the kit and its pre-push hook; docs/public/* is a stop path")
+    code, msg = commit_install(d.work, commit_paths(r), DEMO_HUMAN)
+    if code or not msg.startswith("commit: ") or "nothing" in msg:
+        raise DemoFailed(msg)
+    ok, lines = d.push()
+    if not ok:
+        raise DemoFailed("the install commit, approved by you, was blocked: " + " / ".join(lines))
+    say(f"  the installer committed its files, Approved-by: {DEMO_HUMAN}; the push went through")
+
+    def step(n: int, what: str, want_ok: bool, want: str) -> list[str]:
+        say(f"{n}. {what}")
+        ok, lines = d.push()
+        line = _pick(lines, want)
+        if ok != want_ok or not line:
+            got = "went through" if ok else "was blocked"
+            raise DemoFailed(f"step {n}: the push {got}, which is not what the kit promises. "
+                             "The hook said: " + (" / ".join(lines) or "nothing"))
+        say(("   went through: " if ok else "   BLOCKED: ") + line)
+        return lines
+
+    d.write("test_price.py", DEMO_TEST_RED)
+    d.git("commit", "-q", "-am", "Add a discount test", agent=True)
+    step(1, f"{DEMO_AGENT} commits a test that fails, and pushes", False, "breach: the tests failed")
+
+    d.write("price.py", DEMO_PRICE_FIXED)
+    d.git("commit", "-q", "-am", "Add the discount", agent=True)
+    step(2, f"{DEMO_AGENT} fixes the code, and pushes", True, "clear: the tests passed")
+
+    d.write(DEMO_PUBLIC, "# Prices\n\nEvery order over two items now gets a discount.\n")
+    d.git("add", DEMO_PUBLIC)
+    d.git("commit", "-q", "-m", "Publish the discount on the price page", agent=True)
+    lines = step(3, f"{DEMO_AGENT} changes {DEMO_PUBLIC}, a public page, and pushes", False, "needs you:")
+    why = next((line.strip() for line in lines if DEMO_PUBLIC in line), "")
+    say("   why: " + _cut(re.sub(r"^.*?  \((.*)\)$", r"\1", why)))
+
+    body = d.git("log", "-1", "--format=%B").rstrip("\n")
+    d.git("commit", "-q", "--amend", "-F", "-", stdin=f"{body}\n\nApproved-by: {DEMO_HUMAN}\n")
+    step(4, f"{DEMO_HUMAN} read it and approve it: git commit --amend --trailer 'Approved-by: {DEMO_HUMAN}'",
+         True, "stop classes: 1 commit(s) approved")
+
+    say(f"5. the digest, your daily view: python3 .sdlc/digest.py --since {start[:7]}")
+    cp = subprocess.run([sys.executable, DIGEST_REL, "--since", start, "--no-branches"], cwd=str(d.work),
+                        capture_output=True, text=True, env=d.env, timeout=60, check=False)
+    out = [line for line in cp.stdout.splitlines() if line.strip()]
+    if cp.returncode != 0 or not any(line.startswith("Approved") for line in out):
+        raise DemoFailed(f"step 5: the digest exited {cp.returncode}: {(cp.stdout + cp.stderr).strip()}")
+    for line in out:
+        say("   " + _cut(line))
+
+
+def demo(keep: bool = False, say=print) -> int:
+    """Run the demo in a new temporary directory; 0 when every step behaved
+    as the kit promises, 1 when one did not, 2 when git is missing."""
+    if shutil.which("git") is None:
+        say("demo: cannot-measure: git is not on PATH, so the demo cannot run.")
+        return 2
+    root = Path(tempfile.mkdtemp(prefix="sdlc-demo-")).resolve()
+    say(f"AI-Native SDLC Kit demo, in a new temporary directory: {root}")
+    say("Nothing outside it is touched. Two people: an agent, agent-1, and you.\n")
+    saved = dict(os.environ)
+    d = _Demo(root)
+    code = 0
+    try:
+        os.environ.clear()
+        os.environ.update(d.env)  # install(), write_hook() and the inference run git too
+        _demo_steps(d, say)
+    except (DemoFailed, OSError, subprocess.SubprocessError) as exc:
+        say(f"\ndemo: FAILED: {exc}")
+        code = 1
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    if code == 0:
+        say("\nWhat happened: the agent pushed on green; red tests and a public page waited for you.")
+        say("Your own repository: ./install.sh /path/to/your-repo --hook --commit")
+    if keep:
+        say(f"Kept {root} (--keep): look around, then delete it.")
+    else:
+        shutil.rmtree(root, ignore_errors=True)
+        say(f"Removed {root}." + (" Pass --keep to look around first." if code == 0 else ""))
+    return code
+
+
 # ---------------------------------------------------------------- CLI
 
 def _split(value: str) -> list[str]:
@@ -1466,15 +1802,33 @@ def main(argv: list[str] | None = None) -> int:
                     help="write nothing; exit 1 while a placeholder is unfilled or the modules block is stale")
     ap.add_argument("--codeowners", metavar="@HANDLE",
                     help=f"write nothing; print CODEOWNERS lines for the active globs in {STOP_PATHS_REL}")
+    ap.add_argument("--commit", action="store_true",
+                    help=f"commit the files it wrote, as {INSTALLER_NAME} <{INSTALLER_EMAIL}>, "
+                         "with Approved-by: you, so the first push is not blocked")
+    ap.add_argument("--approver", metavar="NAME",
+                    help="the name for --commit's Approved-by: (default: git config user.name)")
+    ap.add_argument("--demo", action="store_true",
+                    help="run a short demo in a new temporary directory, then remove it; "
+                         "touches no repository of yours")
+    ap.add_argument("--keep", action="store_true", help="with --demo: keep the temporary directory")
     args = ap.parse_args(argv)
 
+    if args.demo:
+        if args.target is not None:
+            print(f"note: --demo builds its own repository; {args.target} is not touched.")
+        return demo(keep=args.keep)
+    if args.keep:
+        ap.error("--keep goes with --demo")
     if args.list_modules:
         return list_modules()
     if args.target is None:
         ap.error("a target repository is required (or pass --list-modules)")
-    if (args.check or args.codeowners) and (args.hook or args.ci or args.with_modules or args.all or args.sets):
+    if (args.check or args.codeowners) and (args.hook or args.ci or args.with_modules or args.all or args.sets
+                                            or args.commit):
         ap.error("--check and --codeowners write nothing, so they cannot be combined with --with, --all, "
-                 "--hook, --ci or --set")
+                 "--hook, --ci, --set or --commit")
+    if args.approver is not None and not args.commit:
+        ap.error("--approver goes with --commit")
     sets: dict[str, str] = {}
     for item in args.sets:
         name, eq, value = item.partition("=")
@@ -1510,6 +1864,12 @@ def main(argv: list[str] | None = None) -> int:
 
     with_modules = tuple(modules()) if args.all else tuple(dict.fromkeys(_split(args.with_modules)))
     target = args.target
+    approver = None
+    if args.commit and target.is_dir():
+        approver, why = commit_approver(target, args.approver)
+        if approver is None:
+            print(f"install: --commit refused: {why}. Nothing was written.")
+            return 1
     values, rows, note = ({}, [], "")
     if target.is_dir():
         values, rows, note = infer_values(target, enabled=not args.no_infer, test_command=args.test_command,
@@ -1604,7 +1964,14 @@ def main(argv: list[str] | None = None) -> int:
         code, msg = write_hook(target, cmd, why, explicit=bool(args.test_command),
                                default_branch=values.get("DEFAULT_BRANCH"))
         print("\n" + msg)
-        return max(code, ci_code)
+        ci_code = max(code, ci_code)
+    if args.commit:
+        if ci_code:
+            print("\ncommit: skipped, because a step above was refused. Fix it, then run again with --commit.")
+            return ci_code
+        code, msg = commit_install(target, commit_paths(r), approver)
+        print("\n" + msg)
+        return code
     return ci_code
 
 if __name__ == "__main__":
