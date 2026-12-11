@@ -1,205 +1,264 @@
 # AI-Native SDLC Kit
+**Version 3.0.0** (unreleased: ships together with its companion, the
+[Attention Factory](#the-attention-factory) repository).
 
-**Version 2.0.0.** What moved since 1.0, and why, is in `CHANGELOG.md`.
+A small method for running AI coding agents against a real repository,
+when the agents forget everything between sessions. It installs a short
+core brief, the routines for daily work and, if you ask, a pre-push
+hook; seven opt-in modules add the rest when you need it.
 
-A method — with a starter brief, six ritual commands, four guides and an
-installer — for running a software development lifecycle where the
-workers are AI coding agents that **do not persist between sessions**.
+AI agents: working on this kit, read [AGENTS.md](AGENTS.md). Adopting
+it elsewhere, read [templates/AGENTS.md](templates/AGENTS.md), the core.
 
-## The problem this solves
+## If your agents flood you with pull requests
 
-A stateless AI worker boots fresh, does good work, and then forgets
-everything the moment its context ends. If the only place that work lives is
-the conversation, the next session — yours, tomorrow, or a teammate's — starts
-from zero: re-deriving decisions already made, re-discovering bugs already
-found and fixed, and re-learning conventions that took real cost to establish
-the first time.
+The answer is a mechanism, not a habit. Three parts are code you can test
+on your own repository in the first hour:
 
-The fix is not "give the model more memory." It's **put the memory outside
-the worker.** A repository already has a durable, shared, searchable memory
-surface built in: issues, pull requests, labels, comments, and commit
-messages. Humans read the same surface for visibility. This kit is the
-scaffolding that makes that surface actually get used — by both the AI
-agents and the humans directing them — instead of silently rotting.
+1. **The pre-push hook blocks red.** `./install.sh <repo> --hook` writes a
+   plain `sh` hook that runs your tests and blocks the push when they fail,
+   and also when they could not run at all.
+2. **The same hook blocks stop classes until you say yes.** Customer-facing
+   sends, money, secrets, deletions or history rewrites, public surfaces: a
+   commit marked with a `Stop-Class:` trailer, or touching a path you list
+   in `.sdlc/stop-paths`, does not leave the machine until it carries
+   `Approved-by:` from a human. A force push that rewrites the default
+   branch, or deletes it, is blocked by what it does, with no label needed.
+   The starter list already holds the brief and routines (`AGENTS.md`,
+   `.claude/commands/`), CI workflows, migrations and `.env*`; add your
+   own money and public paths, which only you know.
+3. **The digest is your daily view, queue included.** `python3
+   .sdlc/digest.py` lists what needs you first, then what you approved,
+   then every branch still waiting to land (flagged ones first), then a
+   count of what landed.
 
-This method was extracted from a real production system: a working
-multi-agent software factory that runs many AI sessions against one
-repository, continuously, and had to solve these problems for real before
-any of this was written down as general advice. It isn't theoretical.
+The hook guards its own rules: a commit that edits `.sdlc/stop-paths` is
+itself a stop class, the list is read from the default branch as well as
+the working copy, and an `Approved-by:` from the commit's own author does
+not count. Give each agent its own git identity so that shows.
 
-## What's in the kit
+And one part is a practice the kit gives you prompts for: lanes (one
+agent, one task, one branch) propose; one coordinator session holds your
+dialogue and admits work on green.
 
-- **`templates/CLAUDE.md`** — a starter project-instructions file covering the
-  core operating principles (see below) in a form meant to be trimmed and
-  adapted to your own project, not adopted verbatim.
-- **`templates/.claude/commands/`** — six ready-to-use slash-command rituals:
-  - `lane.md` — the paste-ready prompt skeleton for spawning a subagent
-    ("lane") under a parallel-work-by-default model: hard rules, an explicit
-    file-ownership block, a model-tier guide, a scoped gate list, and a fixed
-    report shape the lead can verify without re-reading the whole diff.
-  - `morning.md` — a daily operational check: sync, orient, run your quality
-    gates, patrol workflow/deploy health and open work queues, report.
-  - `end-of-day.md` — the session-close bookend: validate structural
-    changes, close the memory-surface loop, sweep for rot, confirm what
-    actually shipped versus what merely merged, report honestly.
-  - `manager-pre-push-review.md` — nine questions to answer, in writing,
-    before asking a human to authorize a push: verification discipline,
-    memory-surface hygiene, "don't reinvent or un-invent," retired-feature
-    creep, coverage gaps, anchoring in your core shared data layer, sanity
-    on the direction a metric is moving, walking the change as a real user,
-    and security (both basic hygiene and the agent-specific risks of a
-    system where automated agents read each other's writing).
-  - `ship-and-verify.md` — the mechanized ship loop: check for a merge
-    conflict before you push (cheaper than discovering it after), push,
-    don't hand-poll CI, and confirm the change actually reached the default
-    branch and ran in production — not just that it merged.
-  - `sub-qb.md` — new in 2.0: the charter skeleton for a **sub-quarterback**,
-    a fresh mid-tier session that inherits a slice of the work, runs its
-    own lane fleet, and lands one digest on a tracking issue. The seat and
-    reporting line, the order quoted verbatim, a "prove you can push before
-    you build" step, the hard lines stated once, a lane roster with a model
-    tier per seat, readiness the sub-QB judges rather than the lane, and a
-    push that stays a separate, human-held word.
-- **`docs/getting-started.md`** — install to first ritual, in order, with the
-  table of placeholders the templates expect you to fill in.
-- **`docs/first-memory-surface.md`** — the part that comes before everything
-  else: how to build a memory surface in a repository that has none yet. The
-  protocol issue, a starting label vocabulary, the first issues to open, and
-  how to originate your first attachment point.
-- **`docs/running-a-fleet.md`** — new in 2.0: how to run many agents at once
-  without the bill running away. Three tiers sized to the cost of a wrong
-  call in each seat, a fresh mid-tier session every shift, what a
-  sub-quarterback charter contains and why, the review lane that reads the
-  diff rather than the report, and the turn-reduction laws behind all of
-  it — grounded in the finding that output is a rounding error on the
-  invoice and re-read context times turn count is the bill.
-- **`docs/orientation-kernel.md`** — new in 2.0: the standing brief is a cost
-  every worker pays on every turn. How to put its size on a gauge with a
-  ratchet without letting the gauge eat the law it measures, and the
-  contract for an **orientation kernel**: a boot payload generated from
-  pointers into the brief, projected per audience, checked in three states,
-  and — deliberately — generated without being installed until a canary
-  says so.
-- **`CHANGELOG.md`** — what each release added or withheld, and why.
+```
+$ python3 .sdlc/digest.py --since v1.4.0                       (abridged)
+Needs you (1)
+  8be04d2  pricing page copy  (lane-docs)
+      touches docs/public/pricing.md (stop path docs/public/*)
+Approved (1)
+  3f2a91c  billing: change the refund window  (Approved-by: Dana)
+Waiting to land (3 branch(es); 1 needs you)
+  needs you  origin/lane/billing  2 ahead, last by lane-billing, 3 h ago
+             origin/lane/parser   4 ahead, last by lane-parser, 1 h ago
+             origin/lane/tests    1 ahead, last by lane-tests, 20 min ago
+Landed (not re-verified here) (37 commit(s), 4 author(s))
+  lane-parser (14)   lane-tests (11)   lane-docs (8)   you (4)
+Routed to you: 1 of 39 commit(s) landed (3%); 1 of 3 branch(es) waiting.
+Review load saved: unmeasured. The routed share above is measured; ...
+```
+
+Honest limits. The hook stops mistakes, not a determined agent: an agent
+can write a trailer under a name not its own, or skip the hook. It tests
+the tip, and a weakened test passes. If your agents open pull requests,
+`./install.sh <repo> --ci` adds a workflow that holds the same line on
+the server: a required test check, and a stop-class check that passes
+only on an approving review from someone who wrote none of those commits
+([getting started](docs/getting-started.md) has the recipe and its
+limits; it is tested against recorded API answers, not yet on a live
+host). The digest reads branches; `--prs` adds open pull requests. And
+how much human review all this saves has not been measured: the digest
+prints the share of commits it routed to you, so measure it on your own
+repository against what you read today.
+
+## Quick start
+
+Four commands, from a clone of this repository (add `--ci` to the hook
+line if your agents open pull requests):
+
+```bash
+git clone https://github.com/evolutionlabs-dev/ai-native-sdlc.git && cd ai-native-sdlc
+./install.sh ~/src/your-repo              # the core, the digest, stop-paths
+./install.sh ~/src/your-repo --hook       # no red tip, no unapproved stop class
+./install.sh --list-modules               # what you can add, and when
+```
+
+Fill the two blanks on the first run with `--set BRAKE_LOCATION=...
+--set BRANCH_PREFIX=...`, or later the same way. Your first push after
+installing needs you: it adds `.sdlc/stop-paths`
+and `.sdlc/digest.py`, which are gate files. Approve it as a person:
+`git commit --amend --trailer 'Approved-by: <your name>'`, under a name
+that is not the commit's author (working alone, commit the install as
+`git -c user.name=installer commit ...`). Add a module later, when its
+"you need it when" is true:
+`./install.sh ~/src/your-repo --with fleet`.
+
+From the release zip, the first line is
+`unzip ai-native-sdlc-3.0.0.zip && cd ai-native-sdlc-3.0.0`. The kit
+needs Python 3.9 or newer and nothing else.
+
+What the core install prints (abridged):
+
+```
+inferred (filled only in files written now; existing files are never edited):
+  PROJECT_NAME    your-repo          from pyproject.toml
+  DEFAULT_BRANCH  main               from local branches
+  TEST_CMD        python3 -m pytest  from pyproject.toml [tool.pytest]
+  wrote      AGENTS.md, CLAUDE.md, .sdlc/digest.py, .sdlc/stop-paths
+  wrote      docs/standing-orders.md  (the standing-orders stub)
+  wrote      .claude/commands/coordinator.md   (and end-of-day.md, lane.md)
+  wrote      docs/ai-native-sdlc/getting-started.md   (and the other guides)
+2 placeholders to fill (each is explained in docs/ai-native-sdlc/getting-started.md):
+  {{BRAKE_LOCATION}}  {{BRANCH_PREFIX}}
+```
+
+The installer fills the four placeholders it can infer (or that you give
+with `--set NAME=VALUE`), writes a standing-orders stub, and lists the
+rest. `--check` writes nothing and fails while any is unfilled; put it in
+CI. It never overwrites a file you changed without `--force`.
+
+## Core and modules
+
+The core is every invariant, plus the least you need to push on green:
+`AGENTS.md` (10 KB or less, about 2,500 tokens that every agent
+re-reads on every turn; a gate checks it) and a `CLAUDE.md`
+pointer to it. Of the kit's seven routines, the core installs `lane`,
+`coordinator` and `end-of-day`; modules add the rest. Each module adds
+one concern.
+
+| Module | Adds | You need it when |
+|---|---|---|
+| `fleet` | cost per turn, the express lane, lane rules learned, canary rollouts, one canonical tool, hand-offs from sandboxed agents | one coordinator runs more than a few lanes, or lanes run in sandboxes that cannot reach everything |
+| `succession` | the hand-off between coordinator sessions, an exam graded against the record, re-certification after compaction; routine `succession` | one session coordinates long enough to compact, or hands over to another |
+| `done` | MERGED, SHIPPED and DONE as three claims, first runs done right, a hold before DONE; routines `ship-and-verify`, `morning` | your changes run in production or on a schedule, and "it merged" keeps being reported as "it works" |
+| `quality` | independent review, study to the test, quiet recovery on the product path, the stronger push gate (preflight, meta-suite, coverage ratchet); routine `manager-pre-push-review` | pushes are routine and the test command alone no longer catches what reaches users |
+| `architecture` | the chart: a computed map of the repository, and attachment points for each kind of task | agents read the wrong files or edit outside their task |
+| `accessibility` | every surface works for every reader, with checks automated | anything you ship is read or used by a person |
+| `attention-factory` | naming which of the 15 Attention Factory statements a build serves | your team also uses the Attention Factory paper |
+
+Start with the core. Add a module when its "you need it when" is true,
+not before. `--with a,b` adds modules; `--all` adds all seven. A module's
+rules install to `docs/ai-native-sdlc/modules/<name>.md`, its routines to
+the commands folder, and one managed block in `AGENTS.md` lists what is
+installed and when to read it. The installer rewrites only that block.
+
+The routines install to `.claude/commands/` by default.
+`--commands-dir <dir>` puts them where another tool looks, and any tool
+can use them as plain prompts. `AGENTS.md` itself is vendor-neutral.
+
+## Two ways to install
+
+Pick one per repository. Both write `AGENTS.md`, so each refuses or
+proposes rather than overwrite the other's.
+
+**Prose, with modules (default).** `./install.sh` as above. Your team
+edits `AGENTS.md` and the module files freely after that.
+
+**Rules as data.** `python3 adopt.py <repo>` renders a compact rule set
+into `AGENTS.md` from `sdlc/rules/upstream.yaml` plus your
+`.sdlc/overlay.yaml`, and `python3 -m sdlc doctor <repo>` checks it in
+three states. Your team edits the overlay and re-runs adopt, never
+`AGENTS.md`. Adopt prints a diff and writes nothing until you say yes.
+It gives you the rules page only: add the hook and digest with
+`./install.sh <repo> --hook`; the routines and guides come with the prose
+path. See [sdlc/README.md](sdlc/README.md).
+
+## Why believe it
+
+Partly, you should not. The receipts in
+[docs/receipts.md](docs/receipts.md) are one fleet's incidents: one
+team, one repository, several months. They are generalised, and you
+cannot verify them. Each is tagged observed once, observed repeatedly,
+or inferred, so you can weigh it.
+
+What you can verify:
+
+- **The tools' behaviour.** More than 300 tests. Every gate in the kit
+  is proven able to fail: each is shown clear on a good tree, breach on
+  a planted defect and cannot-measure on a missing input.
+- **The hook and the digest, on your own repository, within the hour.**
+  Install the core and the hook, commit a failing test, and watch the
+  push stop. Run the digest over last week and judge whether it tells
+  you what you needed.
+
+If you run the kit somewhere new, send your own receipts: what broke,
+what the rule should have said. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## The kit checks itself
+
+The release zip ships the kit's own gates. The first two run from the
+unzipped folder; the third needs a clone, because the release is built
+from git:
+
+```bash
+python3 scripts/kit_check.py          # the kit's gates, on the kit
+python3 -m pytest -q                  # proves each gate can fail (needs pytest)
+python3 scripts/build_dist.py --check # clone only: dist/ matches a fresh build
+```
+
+`kit_check` covers version agreement, layer labels in the core and
+every module, documented placeholders, links, retired vocabulary, the
+routine count, a scrub for never-public terms, prose and rules-as-data
+agreement, the Attention Factory statement list, and the core-size gate
+(10 KB or less, 6 placeholders or fewer). Anything but clear fails
+the run, and a crashed check reads cannot-measure, never clear. The
+scrub list holds only hashes, and a seeded canary must be caught before
+it may read clear. CI runs all three on every push.
+
+## Glossary
+
+- **Core, module.** What every install gets, and an opt-in set of
+  rules, and sometimes routines, for one concern.
+- **Seat.** A role a session holds, such as coordinator or lane.
+- **Coordinator.** The session that holds the human dialogue, reviews
+  lanes, commits verified work and runs the push queue. It runs on the
+  strongest model tier.
+- **Lane.** One agent, one scoped task, a list of files it owns and a
+  fixed report shape. A lane proposes; the coordinator admits.
+- **Standing orders.** The dated, written rulings every seat reads, each
+  with a one-line why.
+- **Memory surface.** The durable record outside the worker: issues,
+  labels, pull requests, commit messages and docs.
+- **Stop class.** An action that waits for a human, per push:
+  customer-facing sends, money, secrets, deletions or history rewrites,
+  public surfaces. Everything else pushes on green.
+- **Three states.** Clear (looked, found nothing wrong), breach (looked,
+  found a defect), cannot-measure (could not look). Cannot-measure is
+  never clear.
+- **Layer.** Every rule says whether it is an invariant (true of any
+  fleet of AI workers), a contract (what your team must provide), a
+  binding (today's tool) or a capability (re-measure each model
+  generation). See [docs/layers.md](docs/layers.md).
+- **Chart, attachment point.** A computed map of the repository, and a
+  named neighborhood on it. Both live in the `architecture` module.
 
 ## What is deliberately not in here
 
-**Tools.** This release ships no extracted tooling, and that is an honest
-limitation rather than an oversight. The obvious candidates — a repository
-scanner, a pre-push review runner — turned out on inspection to be *our*
-tools with *our* contents inside them: real internal file inventories, real
-module names, thresholds tuned to one codebase. Shipping those would have
-handed you a scanner that knows our repository and not yours. The concepts
-are described in the templates well enough to build your own, and a genuinely
-generic implementation is work we would rather do properly than fake.
+- **A measured review load.** How much human review a fleet run this
+  way leaves has not been measured.
+- **A measured express lane.** It is designed, not measured. Canary it.
+- **More inference.** The installer fills four values. The other two
+  (the brake and the branch prefix) are decisions only your team can
+  make.
+- **A test runner, linter or chart scanner.** The kit says what each
+  gate must do. The hook runs your test command; the `quality` module
+  describes the stronger gates you bring.
+- **The source project's own tools and the long-form essays.** Each
+  carried its source project inside it, or is not a build's to
+  re-license.
 
-2.0 considered a third candidate — the generator that compiles a standing
-brief into per-audience boot kernels — and withheld it for the same reason:
-it is wired to our own rule registry and our own chart. What ships instead
-is the contract for building one (`docs/orientation-kernel.md`): the
-selection format, the checker's three states, and the two-gate rule that
-keeps "the generator works" separate from "workers actually load it."
+## The Attention Factory
 
-Wherever a template or guide refers to a chart tool, it does so through a
-placeholder — `{{CHART_SCAN_CMD}}`, `{{CHART_QUERY_CMD}}` — that names the
-command *you* supply. 1.0's text said in places that the kit shipped those
-tools; it did not, and 2.0 says so everywhere.
+The kit is the tool bench. The Attention Factory is a method for keeping
+an understanding current, with a receipt for every claim: 15 statements
+and a paper, CC BY 4.0, by Evolution Labs. Each stands alone; together
+they fit. The optional `attention-factory` module lets a build name the
+statements it serves. The paper and statements are in the
+[public folder](https://drive.google.com/drive/folders/1pFWORYlrpSXNzRskdg_KW3yd-vvBaBs4).
+The Attention Factory repository arrives with 3.0.
 
-One idea worth naming even without an implementation: a **dome** — a
-computed, checkable structural map of your repository that tells a
-cold-booted agent which files, docs and entry points its task actually
-touches, so it doesn't have to read everything to find out. If you build one
-thing from this kit beyond the templates, build that.
+## Licence
 
-**The essays.** The long-form writing behind this method was published
-separately as a series and is not bundled here — partly because it is already
-public and partly because re-licensing published writing under this kit's
-licence is not a decision a build script should make on an author's behalf.
-
-## Is this for you?
-
-This kit assumes:
-
-- You are directing one or more AI coding agents against a **real git
-  repository** with an issue tracker, not a scratch sandbox.
-- Sessions are genuinely stateless between invocations — nothing survives
-  except what got committed or filed.
-- You want the agents to do real, semi-autonomous, possibly-parallel work —
-  not just answer single one-off questions.
-
-This kit is **not**:
-
-- A framework you import and run. It's mostly prose (rituals, principles,
-  a project-instructions template) plus one small installer script. There's
-  no runtime, no server, no dependency you install into your application.
-- A guarantee of quality. It structures *how* an AI agent should verify its
-  own work and hand off cleanly; it does not replace human review of what
-  actually ships.
-- Specific to any one AI vendor or CLI. The rituals are written generically;
-  adapt the exact commands and placeholders to whatever tools your team uses.
-
-If you're running a single AI session on a one-off task, most of this is
-overkill — skip straight to `templates/CLAUDE.md`'s core principles and
-ignore the rituals. If you're running a fleet of agents against a live
-repository over weeks or months, this is written for exactly that.
-
-## Installing into an existing repository
-
-```bash
-./install.sh <target-repo-path>
-# or:
-python -m sdlc_kit.install <target-repo-path>
-```
-
-The installer is **idempotent** — running it again on an already-installed
-target is a no-op — and it will **never overwrite** a file you've already
-customized unless you pass `--force`. It copies `templates/CLAUDE.md` and
-`templates/.claude/commands/*` into your target repo, leaving every
-`{{PLACEHOLDER}}` for you to fill in (see each command file for the list it
-uses — project root, repo URL, test runner invocation, default branch name,
-branch-naming prefix, and a handful of tool-specific ones named inline).
-
-After installing, open each copied file and:
-
-1. Replace every `{{PLACEHOLDER}}` with your project's real values.
-2. Delete anything that doesn't apply to your project — a rule your team
-   can't defend is a rule that will just get deleted later anyway, so cut it
-   now.
-3. Build or adopt a chart scanner and query tool (`{{CHART_SCAN_CMD}}` /
-   `{{CHART_QUERY_CMD}}`) if you want the coverage and orientation
-   mechanics the rituals reference. This kit describes them and does not
-   ship them; nothing else in the kit depends on their existing.
-
-## First push of a repository seeded from this kit
-
-If you're standing up a brand-new public repository from this kit:
-
-```bash
-git init
-git add .
-git commit -m "Initial commit: AI-native SDLC kit"
-git branch -M main
-git remote add origin <your-repo-url>
-git push -u origin main
-```
-
-## License
-
-MIT, for the code and the written method alike — `LICENSE-MIT.txt` is the
-grant, and `LICENSE-DECISION.md` records why a share-alike licence was
-considered and withdrawn. Fold any of this into anything, including
-closed-source commercial work, with attribution; that is the point of
-publishing a method.
-
-## What you get, honestly
-
-You get a method that has been run for real, under real production pressure
-— including, in 2.0, the operating discipline of running dozens of agents
-at once without the bill running away — written down with the reasoning
-each rule needs to survive contact with a team that did not live through
-the incident behind it. You do **not** get a finished, polished framework
-that plugs into your CI with zero editing — every command template has
-placeholders that need your project's real names in them, and the starter
-`CLAUDE.md` is deliberately a starting point to cut down, not a finished
-document to adopt whole. A kit nobody finishes trimming is a kit that never
-gets used; keep it tight.
+MIT, for the code and the written method alike: [LICENSE-MIT.txt](LICENSE-MIT.txt).
+[LICENSE-DECISION.md](LICENSE-DECISION.md) records why, and which licence
+covers what. What changed in this release is in [CHANGELOG.md](CHANGELOG.md).

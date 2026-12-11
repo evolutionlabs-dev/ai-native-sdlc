@@ -1,0 +1,36 @@
+name: ci
+
+# The kit runs its own gates. A red or cannot-measure gate fails the run.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 3.9 is the floor: it is the Python that ships with macOS. Newer
+          # Ubuntu images have no 3.9 build, so that job pins 24.04.
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.12"
+            os: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Kit gates
+        run: python scripts/kit_check.py
+      - name: Tests
+        run: python -m pytest -q
+      - name: Release zip matches a fresh build
+        run: python scripts/build_dist.py --check

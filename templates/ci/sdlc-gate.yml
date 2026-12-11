@@ -1,0 +1,60 @@
+# AI-Native SDLC Kit: the server-side gate for pull requests (install.sh --ci).
+# In branch protection, make both jobs, 'tests' and 'stop-classes', required checks.
+# An agent cannot approve its own pull request, so a stop class waits for a person.
+name: sdlc-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Runs on every event, reviews included: a skipped required check counts
+  # as passing, so a review must never turn a red 'tests' into a skip.
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      # TEST_CMD, filled by install.sh --ci. Edit it here.
+      TEST_CMD: |-
+        {{TEST_CMD}}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install what the tests need
+        run: |
+          # Add your own, for example:
+          # python -m pip install -r requirements-dev.txt
+          case "$TEST_CMD" in *pytest*) python -m pip install pytest ;; esac
+      - name: Run the test command
+        run: sh -c "$TEST_CMD"
+
+  # A pull request with a commit in a stop class passes only once a person
+  # who wrote none of those commits approves it. Cannot-measure fails.
+  stop-classes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Judge with the base branch's gate, which the pull request cannot edit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          for f in .sdlc/pr_gate.py .sdlc/digest.py; do
+            if git cat-file -e "$BASE:$f" 2>/dev/null; then
+              git show "$BASE:$f" > "$f"
+            fi
+          done
+      - name: Classify the pull request's commits and read its reviews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .sdlc/pr_gate.py --base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }} --pr ${{ github.event.pull_request.number }}

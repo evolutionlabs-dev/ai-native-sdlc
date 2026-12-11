@@ -1,168 +1,180 @@
 # Bootstrapping Your First Memory Surface
 
-`CLAUDE.md` assumes a memory surface — issues, labels, a protocol every
-session reads, attachment points — already exists, and teaches how to
-*use* one. This document is the part that comes before that: how to build
-one from a repository that has none of it yet.
+The core brief (`AGENTS.md`) assumes a memory surface already exists:
+issues, labels and a protocol every session reads. It teaches how to use
+one. This page is what comes before: how to build one in a
+repository that has none.
 
-You only need to do this once per project. After the first few sessions,
-the surface starts maintaining itself — new issues get filed as work
-happens, labels get applied as a matter of habit, and the attachment
-points grow as new task shapes show up.
+You do this once per project. After a few sessions the surface maintains
+itself: issues get filed as work happens, labels get applied by habit,
+and attachment points grow as new task shapes appear.
 
----
-
-## Step 1: Open the Protocol Issue
-
-Before anything else, open a single issue that every future session is
-told to read first. Title it something unmistakable, like `Agent Protocol
-— Read This First`, and pin it or otherwise make it easy to find. Its
-body should be short — a pointer, not a duplicate of `CLAUDE.md` — and
-should say, in plain terms:
-
-- Where the standing brief lives (`CLAUDE.md`) and that it's read
-  automatically.
-- The label vocabulary you're starting with (see Step 2) and what each
-  label means.
-- How to claim an issue before starting work on it (comment "starting
-  this now," apply an in-progress label).
-- What a "needs a human decision" label means (stop, and wait).
-- Where to look for the current attachment-point taxonomy, once you have
-  one (Step 4).
-
-Reference this issue's URL from `CLAUDE.md` itself
-(`{{REPO_URL}}/issues/<number>`), so every fresh session's very first
-action is "go read the protocol issue," the same way every fresh employee
-reads the handbook before their first day.
+The examples use an issue tracker, because most repositories have one.
+The tracker is a binding. The rule underneath it is not: memory lives
+outside the worker, because the worker forgets.
 
 ---
 
-## Step 2: Start With a Small Label Vocabulary
+## Step 1: Open the protocol issue
 
-Don't design an elaborate label taxonomy up front — you don't yet know
-what shapes of work your project will actually produce. Start with five
-categories and grow deliberately from there:
+**Layer:** contract
 
-- **Area** — which part of the system this touches (`area/api`,
-  `area/docs`, `area/infra` — whatever your project's real top-level
-  divisions are). Add new area labels as real divisions emerge; don't
-  invent one for a division that doesn't exist yet.
-- **Type** — what kind of work this is (`type/bug`, `type/feature`,
-  `type/chore`).
-- **Priority** — how urgent (`priority/now`, `priority/next`,
-  `priority/later` — three levels is usually enough to start).
-- **State** — where the work stands (`state/in-progress`,
-  `state/needs-human-decision`, `state/blocked`). `needs-human-decision`
-  is the one label every agent must treat as a hard stop, not a
-  suggestion — it exists specifically for calls that trade off two
-  legitimate goals against each other, where the right answer depends on
-  judgment an agent shouldn't be making alone.
-- **Risk** — for anything touching something hard to undo
-  (`risk/destructive`, `risk/irreversible`), so it's visually obvious in
-  a list view which items need extra care.
+Open one issue that every session is told to read first. Give it a title
+nobody can miss, such as `Agent Protocol: Read This First`, and pin it.
+Keep the body short, a pointer and not a copy of the brief. It says:
 
-Keep the total label count small — under thirty is a reasonable target
-for a while. A taxonomy that grows without discipline stops being
-something an agent can scan in one glance, which defeats the purpose of
-having labels at all.
+- where the brief lives (`AGENTS.md`), and that a session must not
+  assume its tool loaded it: check, and read it if not;
+- the starting label vocabulary and what each label means (Step 2);
+- how to claim an issue before working on it (Step 4);
+- that "needs a human decision" means stop and wait;
+- where the attachment-point list lives, if you use the `architecture`
+  module.
+
+Link it from the brief (`{{REPO_URL}}/issues/<number>`), so a fresh
+session's first act is to read it.
+
+Why: a fresh worker has nothing but what it is told to read. One fixed
+entry point is the cheapest way to tell it.
 
 ---
 
-## Step 3: Write the First Handful of Issues
+## Step 2: Start with a small label vocabulary
 
-A memory surface with zero issues in it teaches a fresh agent nothing
-about how work happens on this project — the first sessions have no
-episodic memory to search. Seed it deliberately:
+**Layer:** binding
 
-- File three to five real, small, currently-true pieces of work — actual
-  bugs, actual missing features, actual chores. Not filler.
-- Close at least one of them for real, with a comment explaining *why*
-  the fix worked, not just *what* changed. This is your first example of
-  episodic memory — the pattern every future closed issue should follow.
-- If you already know of a design decision that was made and might look
-  wrong to someone revisiting it later ("why is this built this way and
-  not the obvious other way"), write that down as a closed issue or a
-  short doc now, while you still remember the reasoning. This is the
-  single highest-leverage thing to seed early, because it's exactly the
-  kind of context a fresh agent has no way to reconstruct on its own.
+You do not yet know what shapes of work the project will produce, so do
+not design a taxonomy up front. Start with five families and grow them
+on evidence:
 
----
+- **Area:** which part of the system (`area/api`, `area/docs`). Add one
+  when a real division appears, not before.
+- **Type:** what kind of work (`type/bug`, `type/feature`, `type/chore`).
+- **Priority:** three levels is enough: `priority/now`, `priority/next`,
+  `priority/later`.
+- **State:** `state/in-progress`, `state/blocked`,
+  `state/needs-human-decision`. The last is a hard stop for every agent.
+  It marks a call that trades two legitimate goals against each other,
+  where the answer is a judgment no agent should make alone.
+- **Risk:** a small `risk/*` family, so the items that need care stand
+  out in a list: `risk/data-loss`, `risk/security`, `risk/cost`.
 
-## Step 4: Claim Before You Start — From Day One
-
-The very first time two people (human or agent) might plausibly work on
-the same repository at once, establish the habit immediately: comment on
-an issue to claim it, apply the in-progress label, and check for existing
-claims before starting anything non-trivial. This costs nothing when
-there's only one agent working and becomes essential the moment there's
-more than one — and it's much easier to establish as a default habit from
-session one than to retrofit onto a team that's already used to silently
-grabbing whatever looks interesting.
+Keep the total under about thirty. A vocabulary an agent cannot scan in
+one glance has stopped doing its job.
 
 ---
 
-## Originating Your First Attachment Point
+## Step 3: Write the first handful of issues
 
-An attachment point is a named neighborhood on your repository's
-structural chart — a cluster of files, docs, and entry commands relevant
-to one recurring kind of task. `CLAUDE.md` teaches how to *consume* one;
-here's how to create the first one, and how to grow a real taxonomy from
-it.
+**Layer:** contract
 
-### Creating AP number one
+An empty surface teaches a fresh agent nothing about how work happens
+here. Seed it:
 
-1. **Run your scanner** (`{{CHART_SCAN_CMD}}`) against your repository. It builds
-   the structural graph automatically from what already exists — imports,
-   directory structure, references between docs and code — without you
-   having to hand-describe anything.
-2. **Pick your single most-repeated task shape.** For almost every
-   project, this is "a fresh agent needs to understand enough of the
-   system to make a safe first change." Call this your universal
-   onboarding attachment point — every cold-started session reads it
-   first, regardless of what it's actually here to do.
-3. **Name its neighborhood explicitly**: which files, which docs, which
-   commands prove the neighborhood still works as described. Write this
-   as a short, plain-language entry — a sentence describing what it
-   covers and why, plus a list of paths — and give it a "last verified"
-   date of today.
-4. **Confirm it with `{{CHART_QUERY_CMD}}`** — ask it to show the neighborhood back
-   to you and check that it matches what you intended. A mismatch here
-   usually means the scanner isn't picking up a relationship you expected
-   (a doc referencing code by name in prose rather than by an actual
-   link, for instance) — fix the reference, not the tool.
+- File three to five real, small, current pieces of work. No filler.
+- Close at least one for real, with a comment that says why the fix
+  worked, not only what changed. That is the pattern every later closed
+  issue follows.
+- Write down any decision that will look wrong to someone revisiting it
+  ("why is it built this way and not the obvious way?"). Do it now, while
+  you remember the reason. A fresh agent cannot reconstruct it, and this
+  is the highest-value thing to seed early.
 
-### Growing the taxonomy
+---
 
-Add a new attachment point only when a *repeated* task shape emerges that
-the existing ones don't cover well — not preemptively for every
-imaginable future task. A taxonomy with too many overlapping, narrowly
-scoped attachment points is as unhelpful as having none, because a fresh
-agent then has to figure out *which* AP applies before it can even start.
+## Step 4: Claim before you start, from day one
 
-Signs it's time to add one:
+**Layer:** contract
 
-- You notice the same handful of files getting explained fresh, in
-  prose, at the start of multiple unrelated sessions — that's a
-  neighborhood that should be named once instead of re-explained every
-  time.
-- A session's task grows past what its starting attachment point
-  describes and starts touching a distinct, recurring cluster of files
-  that would clearly benefit a future session doing the same kind of
-  work.
+Before starting anything non-trivial, check for an existing claim, then
+comment on the issue to claim it and apply the in-progress label. With one
+agent this costs nothing. With two it is essential, and a habit set in
+session one is far easier than one retrofitted onto a team that already
+grabs whatever looks interesting.
 
-When you add one, follow the same four steps as AP number one: scan,
-name the neighborhood in plain language, verify it with the query tool,
-date it. If no existing attachment point fits a task and you don't think
-the task is common enough yet to deserve a new one, say so explicitly in
-your session's report — "no AP covers this" is useful information, not a
-gap to silently paper over.
+---
 
-### Keeping the taxonomy honest
+## Step 5: Search two ways
 
-An attachment point that nobody has touched in months is worse than none
-at all — it routes attention with total confidence toward a neighborhood
-that may no longer match reality. Run your staleness check
-(`{{STALENESS_CHECK}}`) on a schedule from the very beginning, even when
-you only have one or two attachment points. It's much cheaper to build
-the habit of periodic re-verification when there are two APs to check
-than to retrofit it once there are forty.
+**Layer:** invariant
+
+A semantic search that returns nothing proves nothing. It can miss an
+exact name, an identifier or a phrase it was never shown. Back every
+"nothing found" with a lexical search (`{{SEARCH_TOOL}}`) and a
+history search on the file in question (`git log -S'<literal>'`).
+
+Why: an instrument that cannot see reads the same as one that saw
+nothing. The core brief's "The Memory Surface" section has the full
+rule.
+
+---
+
+## Step 6: The first run of a scheduled job is part of shipping it
+
+**Layer:** contract
+
+When you add a new scheduled job, start its first run by hand right after
+it merges, and read the output. Do not wait for the schedule. A job that
+has never run is not shipped, however good its code looks.
+
+This applies to new jobs only. Never hand-start an existing job that
+writes the real record just to see whether a fix worked. Its scheduled
+run is the production check, and extra runs can rebuild a day that was
+already saved.
+
+---
+
+## Originating your first attachment point
+
+**Layer:** contract
+
+An attachment point is a named neighborhood on the chart: the files,
+docs and commands that one recurring kind of task needs. Attachment
+points belong to the `architecture` module; its brief, installed in
+`docs/ai-native-sdlc/modules/`, teaches how to use one.
+Skip this part until you need it. Here is how to make the first.
+
+1. **Run your scanner** (`{{CHART_SCAN_CMD}}`). It builds the graph from
+   what exists: imports, directories, references between docs and code.
+2. **Pick your most repeated task shape.** For almost every project it is
+   "a fresh agent needs to understand enough to make a safe first change."
+   That is your universal entry point; every cold-started session reads
+   it first.
+3. **Name its neighborhood** in plain words: one sentence on what it
+   covers and why, a list of paths, the commands that prove it still
+   works, and a "last verified" date of today.
+4. **Confirm it with `{{CHART_QUERY_CMD}}`.** Ask for the neighborhood
+   back and compare. A mismatch usually means the scanner missed a
+   relationship, such as a doc naming code in prose rather than linking
+   it. Fix the reference, not the tool.
+
+No chart tool yet? Write the same entry by hand. It is still worth having.
+
+### Growing the list
+
+**Layer:** contract
+
+Add an attachment point only when a repeated task shape appears that the
+existing ones do not cover. Too many narrow, overlapping points are as
+bad as none: a fresh agent must first work out which one applies.
+
+Signs it is time:
+
+- the same handful of files gets explained from scratch at the start of
+  several unrelated sessions;
+- a task outgrows its starting point and keeps touching a distinct,
+  recurring cluster of files.
+
+Use the same four steps. If no point fits and the task is not yet common
+enough for a new one, say so in the session report. "No attachment point
+covers this" is information, not a gap to hide.
+
+### Keeping the list honest
+
+**Layer:** contract
+
+An attachment point nobody has verified in months is worse than none. It
+routes attention, with full confidence, to a neighborhood that may have
+moved. Run `{{STALENESS_CHECK}}` on a schedule from the start, even with
+one or two points. The habit is cheap at two and expensive to retrofit at
+forty.
