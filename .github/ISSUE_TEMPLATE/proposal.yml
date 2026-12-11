@@ -1,0 +1,28 @@
+name: Propose a change to a rule or routine
+description: Add, change or remove a rule, routine, module or gate.
+labels: ["proposal"]
+body:
+  - type: textarea
+    id: change
+    attributes:
+      label: The change
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: The failure it prevents
+      description: A generalised incident, and a one-line why.
+    validations:
+      required: true
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Layer
+      options:
+        - invariant
+        - contract
+        - binding
+        - capability
+    validations:
+      required: true

@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use or write about this kit, please cite it as below."
+title: "AI-Native SDLC Kit"
+type: software
+authors:
+  - name: "Evolution Labs"
+version: "3.0.0"
+license: MIT
+repository-code: "https://github.com/evolutionlabs-dev/ai-native-sdlc"
+abstract: >-
+  A small method and toolchain for running AI coding agents against a real
+  repository: a short brief every agent reads, a pre-push hook that blocks red
+  tests and holds risky changes for a person, and a daily digest.
+keywords:
+  - ai-agents
+  - software-development-lifecycle
+  - git-hooks
+  - code-review

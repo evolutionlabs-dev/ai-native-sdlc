@@ -66,6 +66,18 @@ Added:
   module's blanks and tools to build. The digest prints the share of
   commits it routed to you. `--hook` also works on a repository adopted with
   `adopt.py`.
+- **A front door and a community.** The README is now one screen: what
+  the kit does, three rules, the demo, one install line, honest limits and
+  how it compares. The long material moved to `docs/reference.md`. New:
+  `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `SECURITY.md` (private
+  vulnerability reporting), `GOVERNANCE.md` (who decides, the trust
+  ladder, credit trailers, succession), `CITATION.cff`, `CODEOWNERS`,
+  issue forms (a bug, a receipt of what broke in your fleet, a proposal)
+  and a pull request template that asks for a sign-off and for AI help to
+  be named. Contributions are signed off under the Developer Certificate
+  of Origin; there is no contributor licence agreement. Why: a newcomer
+  decides in one screen whether to try a tool, and a community needs to
+  know how it is run before it shows up.
 - **See it work first: `--demo`.** `./install.sh --demo` builds a
   throwaway repository in a new temporary directory, installs the kit
   and the hook there, and plays five steps in a few seconds: an agent's
