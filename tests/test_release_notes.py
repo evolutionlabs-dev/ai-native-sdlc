@@ -160,6 +160,6 @@ def test_dist_is_ignored_and_never_tracked():
 
 def test_licence_is_the_file_github_detects():
     text = (REPO / "LICENSE").read_text()
-    assert text.startswith("MIT License") and "Evolution Labs" in text
+    assert text.startswith("MIT License") and "Copyright (c) 2026 Evolution Accelerator Inc." in text
     assert not (REPO / "LICENSE-MIT.txt").exists()
     assert 'license-files = ["LICENSE"]' in (REPO / "pyproject.toml").read_text()
