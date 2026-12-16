@@ -17,4 +17,7 @@ Factory (the paper and its 15 public statements, CC BY 4.0, Evolution
 Labs), a build or issue may name the statements it serves, by name:
 CONSTRUCTOR, HYPERGRAPH, STATUS, ATTENTION, ADJACENCY, HISTORY, WATCH,
 OUTPUT, DELTA, REPLAY, EXPANSION, STOP, MEASURES, BOUNDARY, CLOSURE.
-Read each statement in the paper itself; do not paraphrase it.
+Read each statement in its own file in the statements folder of the
+repository
+(https://github.com/evolutionlabs-dev/attention-factory/tree/main/statements);
+do not paraphrase it.
