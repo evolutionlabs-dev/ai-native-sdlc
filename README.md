@@ -98,7 +98,8 @@ The kit keeps your agents' work safe to land. The Attention Factory is a
 method for keeping an understanding current, with a receipt for every claim:
 15 statements and a paper, CC BY 4.0, by Evolution Labs. The optional
 `attention-factory` module lets a build name the statements it serves.
-Its repository opens alongside this release.
+Its repository is at
+<https://github.com/evolutionlabs-dev/attention-factory>.
 
 ## Join in
 
