@@ -390,6 +390,27 @@ def test_hook_blocks_on_breach_and_cannot_measure_then_allows(tmp_path):
     assert "grep -q pass" in hook.read_text()  # its TEST_CMD is kept
 
 
+def test_hook_refuses_every_push_while_a_brake_file_exists(tmp_path):
+    kit = modules_kit(tmp_path, with_sdlc=True)
+    target = make_repo(tmp_path / "app", {"a.txt": "a\n"}, remote=None)
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, env=GIT_ENV)
+    git(target, "remote", "add", "origin", str(bare))
+    cp = run(kit, target, "--hook", "--test-command", "true")
+    assert cp.returncode == 0, cp.stdout + cp.stderr
+    git(target, "add", "-A")
+    git(target, "commit", "-q", "-m", "install")
+    (target / "BRAKE").write_text("")
+    git(target, "add", "BRAKE")
+    git(target, "commit", "-q", "-m", "pull the brake")
+    p = _push(target)
+    assert p.returncode != 0 and "BRAKE is on" in p.stderr and "rm BRAKE" in p.stderr, p.stderr
+    (target / "BRAKE").unlink()
+    git(target, "commit", "-q", "-am", "lift the brake")
+    p = _push(target)
+    assert p.returncode == 0, p.stderr
+
+
 def test_hook_blocks_when_the_command_is_missing(tmp_path):
     kit = modules_kit(tmp_path, with_sdlc=True)
     target = make_repo(tmp_path / "app", {"a.txt": "a\n"}, remote=None)
@@ -655,6 +676,7 @@ def test_commit_makes_the_install_commit_and_its_first_push_passes_the_hook(tmp_
     cp = real_install(target, "--hook", "--commit", "--test-command", "true")
     assert cp.returncode == 0, cp.stdout + cp.stderr
     assert f"by {INSTALLER} <installer@localhost>, with Approved-by: Dana" in cp.stdout
+    assert "the gate is advisory without --ci and CODEOWNERS" in cp.stdout
     assert git(target, "log", "-1", "--format=%an <%ae>|%cn").strip() == f"{INSTALLER} <installer@localhost>|{INSTALLER}"
     assert git(target, "log", "-1", "--format=%(trailers:key=Approved-by,valueonly)").strip() == "Dana"
     files = set(git(target, "show", "--name-only", "--format=", "HEAD").split())

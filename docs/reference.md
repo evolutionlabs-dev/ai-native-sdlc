@@ -94,7 +94,9 @@ rules install to `docs/ai-native-sdlc/modules/<name>.md`, its routines to
 the commands folder, and one managed block in `AGENTS.md` lists what is
 installed and when to read it. The installer rewrites only that block.
 
-The routines install to `.claude/commands/` by default.
+The routines install to `.claude/commands/` by default. They are written for
+Claude Code (subagents, `gh`), and `pr_gate` is GitHub-only apart from
+`--reviews-json`.
 `--commands-dir <dir>` puts them where another tool looks, and any tool
 can use them as plain prompts. `AGENTS.md` itself is vendor-neutral.
 
@@ -113,7 +115,7 @@ three states. Your team edits the overlay and re-runs adopt, never
 `AGENTS.md`. Adopt prints a diff and writes nothing until you say yes.
 It gives you the rules page only: add the hook and digest with
 `./install.sh <repo> --hook`; the routines and guides come with the prose
-path. See [sdlc/README.md](https://github.com/evolutionlabs-dev/ai-native-sdlc/blob/main/sdlc/README.md).
+path. See sdlc/README.md in the kit folder ([online](https://github.com/evolutionlabs-dev/ai-native-sdlc/blob/main/sdlc/README.md)).
 
 ## Why believe it
 
@@ -134,11 +136,12 @@ What you can verify:
   you what you needed.
 
 If you run the kit somewhere new, send your own receipts: what broke,
-what the rule should have said. See [CONTRIBUTING.md](https://github.com/evolutionlabs-dev/ai-native-sdlc/blob/main/CONTRIBUTING.md).
+what the rule should have said. See CONTRIBUTING.md in the kit folder ([online](https://github.com/evolutionlabs-dev/ai-native-sdlc/blob/main/CONTRIBUTING.md)).
 
 ## The kit checks itself
 
-The release zip ships the kit's own gates. The first two run from the
+The release zip ships the kit's own gates. These scripts live in the kit
+folder, not in a repository you installed into. The first two run from the
 unzipped folder; the third needs a clone, because the release is built
 from git:
 

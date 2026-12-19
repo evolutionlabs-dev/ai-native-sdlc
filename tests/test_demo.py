@@ -43,10 +43,11 @@ def test_demo_runs_every_step_on_one_screen_and_removes_its_directory(tmp_path):
                  "./install.sh /path/to/your-repo --hook --commit"):
         assert want in out, (want, out)
     assert out.index("breach") < out.index("clear: the tests") < out.index("needs you:") < out.index("Approved (2)")
-    lines = out.splitlines()
-    assert len(lines) < 45 and max(len(line) for line in lines) <= 110, out
     root = demo_dir(out)
-    assert lines[-1] == f"Removed {root}. Pass --keep to look around first."
+    # A path the platform chose (macOS: /private/var/folders/...) does not count against the cap.
+    lines = out.replace(str(root), "<demo>").splitlines()
+    assert len(lines) < 45 and max(len(line) for line in lines) <= 110, out
+    assert out.splitlines()[-1] == f"Removed {root}. Pass --keep to look around first."
     assert not root.exists()
 
 

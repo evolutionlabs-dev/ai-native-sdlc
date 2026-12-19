@@ -76,7 +76,8 @@ States and exit codes:
 
 After the sections it prints the routed share, which it does measure:
 
-  Routed to you: K of N commit(s) landed (P%); K2 of M branch(es) waiting.
+  Branches waiting for you: K2 of M branch(es).
+  Routed to you: K of N commit(s) landed (P%).
 
 K is the commits under "Needs you", N every commit that landed in the
 window, P the whole-number percentage ("n/a" when N is 0); K2 is the
@@ -609,7 +610,7 @@ def digest(root: Path, since: str | None = None, extra_stop_paths: list[str] | N
     state = BREACH if reasons else CLEAR
     return {"state": state, "branch": ref_name, "since": f"since {since}" if since else "in the last 24 hours",
             "commits": commits, "needs": needs, "approved": approved, "flagged": needs + approved,
-            "waiting": waiting, "prs": pulls, "stop_paths": globs, "stop_paths_sources": sources,
+            "waiting": waiting, "prs": pulls, "brake": (root / "BRAKE").exists(), "stop_paths": globs, "stop_paths_sources": sources,
             "reason": "; ".join(reasons) if reasons else "nothing that landed or waits needs you"}
 
 
@@ -625,12 +626,12 @@ def percent(k: int, n: int) -> str:
 def routed_line(d: dict) -> str:
     """The share of what landed, and of what waits, that the digest routes to a person."""
     k, n = len(d["needs"]), len(d["commits"])
-    line = f"Routed to you: {k} of {n} commit(s) landed ({percent(k, n)})"
+    landed = f"Routed to you: {k} of {n} commit(s) landed ({percent(k, n)})."
     waiting = d.get("waiting")
     if waiting is None:
-        return line + "; branches waiting: not read (--no-branches, or no remote)."
+        return "Branches waiting for you: not read (--no-branches, or no remote).\n" + landed
     k2 = sum(1 for b in waiting if b["needs"])
-    return line + f"; {k2} of {len(waiting)} branch(es) waiting."
+    return f"Branches waiting for you: {k2} of {len(waiting)} branch(es).\n" + landed
 
 
 def _line(c: Commit) -> str:
@@ -717,7 +718,9 @@ def report(d: dict) -> str:
         return f"digest: cannot-measure: {d['reason']}"
     commits, needs, approved = d["commits"], d["needs"], d["approved"]
     authors = sorted({c.author for c in commits})
-    out = [f"digest: {d['branch']} {d['since']}: {len(commits)} commit(s) by {len(authors)} author(s)"]
+    out = ["BRAKE is on: a BRAKE file is at the repository root, so the pre-push hook refuses every push. "
+           "Remove the file to lift it."] if d.get("brake") else []
+    out.append(f"digest: {d['branch']} {d['since']}: {len(commits)} commit(s) by {len(authors)} author(s)")
     sp = ", ".join(d["stop_paths"]) if d["stop_paths"] else "none"
     src = ", ".join(d["stop_paths_sources"]) or f"no {STOP_PATHS_REL}"
     out.append(f"stop paths: {sp} (from {src}); Stop-Class trailers and gate changes "

@@ -4,15 +4,16 @@
 [![Release](https://img.shields.io/github/v/release/evolutionlabs-dev/ai-native-sdlc)](https://github.com/evolutionlabs-dev/ai-native-sdlc/releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-**Your AI agents can't ship red tests or risky changes without you.**
+**Your AI agents can't push red tests, or changes you have marked risky, without you.**
 
 Version 3.0.0. Free, MIT, Python 3.9 or newer, nothing else to install.
 
 Three rules, enforced by a plain git hook on your own machine:
 
 1. **Red never leaves.** A push whose tests fail, or could not run, is blocked.
-2. **Risky waits for a person.** Money, secrets, deletions, public pages and
-   any path you list are held until someone other than the author approves.
+2. **Risky waits for a person.** A commit is held when its path is listed in
+   `.sdlc/stop-paths` or it carries a `Stop-Class:` trailer, until someone
+   other than the author approves.
 3. **One page a day.** A digest shows what needs you, what you approved and
    what landed.
 
@@ -68,6 +69,8 @@ paths, the glossary and how the kit checks itself.
   hook or sign a trailer under someone else's name. Use `--ci` and give each
   agent its own git identity.
 - It tests the tip. A weakened test still passes.
+- Deletions of unlisted paths and secrets inside file content are not
+  detected; content-based stop classes are planned.
 - How much review time it saves has not been measured. The digest prints the
   share of commits it routed to you, so you can measure it on your own work.
 - The [receipts](docs/receipts.md) behind the rules come from one team's

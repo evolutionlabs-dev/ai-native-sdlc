@@ -51,7 +51,7 @@ def test_flags_stop_class_trailers_and_groups_the_rest_by_author(landed):
     assert "Add the cart page" in out[rest:]
     assert "digest: breach: 1 commit(s) need you" in out
     # 1 of the 4 landed commits is routed to a person; no remote, so no branch count
-    routed = "Routed to you: 1 of 4 commit(s) landed (25%); branches waiting: not read"
+    routed = "Routed to you: 1 of 4 commit(s) landed (25%)."
     assert routed in out and out.index(routed) > rest
     assert out.index(routed) < out.index("Review load saved: unmeasured. The routed share above is measured")
     assert "green" not in out.lower()
@@ -236,11 +236,13 @@ def test_percent_is_a_whole_number_or_n_a():
 
 def test_routed_line_counts_needs_you_of_landed_and_flagged_of_waiting():
     d = {"commits": list(range(7)), "needs": [1, 2], "waiting": [{"needs": [1]}, {"needs": []}, {"needs": []}]}
-    assert routed_line(d) == "Routed to you: 2 of 7 commit(s) landed (29%); 1 of 3 branch(es) waiting."
+    assert routed_line(d) == ("Branches waiting for you: 1 of 3 branch(es).\n"
+                              "Routed to you: 2 of 7 commit(s) landed (29%).")
     d = {"commits": [], "needs": [], "waiting": []}
-    assert routed_line(d) == "Routed to you: 0 of 0 commit(s) landed (n/a); 0 of 0 branch(es) waiting."
+    assert routed_line(d) == ("Branches waiting for you: 0 of 0 branch(es).\n"
+                              "Routed to you: 0 of 0 commit(s) landed (n/a).")
     d = {"commits": [], "needs": [], "waiting": None}
-    assert "(n/a); branches waiting: not read" in routed_line(d)
+    assert routed_line(d).startswith("Branches waiting for you: not read") and "(n/a)." in routed_line(d)
 
 
 def test_a_window_with_nothing_landed_reads_n_a(landed):
@@ -252,6 +254,14 @@ def test_a_window_with_nothing_landed_reads_n_a(landed):
     assert "Routed to you: 0 of 0 commit(s) landed (n/a)" in out
     lines = out.splitlines()
     assert lines[-2].startswith("Review load saved: unmeasured.") and lines[-3].startswith("Routed to you:")
+    assert lines[-4].startswith("Branches waiting for you:")
+
+
+def test_the_digest_says_brake_is_on_first_when_the_file_exists(landed):
+    repo, base = landed
+    assert not report(digest(repo, since=base)).startswith("BRAKE is on")
+    (repo / "BRAKE").write_text("")
+    assert report(digest(repo, since=base)).splitlines()[0].startswith("BRAKE is on")
 
 
 def test_the_routed_share_counts_waiting_branches(landed, tmp_path):
@@ -268,6 +278,6 @@ def test_the_routed_share_counts_waiting_branches(landed, tmp_path):
     git(repo, "checkout", "-q", "main")
     git(repo, "fetch", "-q", "origin")
     cp = run_module("sdlc", "digest", str(repo), "--since", base, cwd=repo)
-    assert "Routed to you: 1 of 4 commit(s) landed (25%); 1 of 2 branch(es) waiting." in cp.stdout, cp.stdout
+    assert "Branches waiting for you: 1 of 2 branch(es).\nRouted to you: 1 of 4 commit(s) landed (25%)." in cp.stdout, cp.stdout
     cp = run_module("sdlc", "digest", str(repo), "--since", base, "--no-branches", cwd=repo)
-    assert "(25%); branches waiting: not read" in cp.stdout
+    assert "Branches waiting for you: not read" in cp.stdout and "(25%)." in cp.stdout

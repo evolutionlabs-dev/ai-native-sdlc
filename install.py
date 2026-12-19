@@ -917,7 +917,9 @@ HOOK = r"""#!/bin/sh
 # above is here, install.sh --hook replaces this file with the kit's newest
 # hook, keeping TEST_CMD. Delete that line to make the file yours.
 #
-# It needs no kit and no pip. Three checks, cheapest first:
+# It needs no kit and no pip. The brake first: while a file named BRAKE is
+# at the repository root, every push is refused (remove the file to lift
+# it). Then three checks, cheapest first:
 #
 # 1. The default branch. A push that deletes it, or that is not a
 #    fast-forward of it (a history rewrite, e.g. git push --force), needs a
@@ -969,6 +971,12 @@ top=$(git rev-parse --show-toplevel 2>/dev/null) || {
 cd "$top" || exit 1
 
 refs=$(cat)
+
+# The brake: while a file named BRAKE is at the repository root, no push goes.
+if [ -e BRAKE ]; then
+  say "BRAKE is on: a file named BRAKE is at the repository root, so every push is refused. To lift it, remove the file (rm BRAKE). Push blocked."
+  exit 1
+fi
 
 # trailer SHA KEY: the values of the KEY: trailers on commit SHA, one a line.
 trailer() {
@@ -1965,6 +1973,10 @@ def main(argv: list[str] | None = None) -> int:
                                default_branch=values.get("DEFAULT_BRANCH"))
         print("\n" + msg)
         ci_code = max(code, ci_code)
+        if not args.ci:
+            print("\nNote: the gate is advisory without --ci and CODEOWNERS. A local hook can be skipped "
+                  "(git push --no-verify) or signed under another name; the server-side check and "
+                  "CODEOWNERS are what make it binding.")
     if args.commit:
         if ci_code:
             print("\ncommit: skipped, because a step above was refused. Fix it, then run again with --commit.")

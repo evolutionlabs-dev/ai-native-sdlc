@@ -6,10 +6,12 @@ kit carries its own reasoning, and so does every release decision.
 
 ## 3.0.0 (unreleased: ships together with the Attention Factory repository)
 
-**In one screen.** Your agents can't ship red tests or risky changes
-without you. A plain `sh` pre-push hook blocks a push whose tests fail
-or cannot run, and holds money, secrets, deletions, public pages and any
-path you list until someone other than the author approves.
+**In one screen.** Your agents can't push red tests, or changes you have
+marked risky, without you. A plain `sh` pre-push hook blocks a push whose
+tests fail or cannot run, and holds a commit whose path is listed in
+`.sdlc/stop-paths` or that carries a `Stop-Class:` trailer until someone
+other than the author approves. A `BRAKE` file at the repository root
+refuses every push until it is removed.
 `install.sh --ci` holds the same line on pull requests. A daily digest
 shows what needs you, what waits to land, and the share of commits it
 routed to you. `./install.sh --demo` shows it working in a few seconds.
@@ -27,6 +29,9 @@ Known limits:
   approval under someone else's name. `--ci` and separate identities
   are the answer to both.
 - The hook tests the tip only, and a weakened test still passes.
+- Deletions of unlisted paths and secrets inside file content are not
+  detected. Content-based stop classes are planned next, with a measured
+  pilot of how much review the digest saves.
 - Review time saved is not measured. The digest prints the share it
   routed to you, so you can measure it on your own repository.
 
