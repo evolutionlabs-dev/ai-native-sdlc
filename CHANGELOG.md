@@ -6,6 +6,30 @@ kit carries its own reasoning, and so does every release decision.
 
 ## 3.0.0 (unreleased: ships together with the Attention Factory repository)
 
+**In one screen.** Your agents can't ship red tests or risky changes
+without you. A plain `sh` pre-push hook blocks a push whose tests fail
+or cannot run, and holds money, secrets, deletions, public pages and any
+path you list until someone other than the author approves.
+`install.sh --ci` holds the same line on pull requests. A daily digest
+shows what needs you, what waits to land, and the share of commits it
+routed to you. `./install.sh --demo` shows it working in a few seconds.
+A short core brief installs by default, and seven modules are there when
+you need them. Standard library only, Python 3.9 or newer, MIT.
+
+Known limits:
+
+- `--ci` (`pr_gate.py`) is tested only against recorded GitHub API
+  answers, not yet on a live repository.
+- Agents need their own GitHub identity: if they open pull requests
+  with yours, you are the author and cannot approve them.
+- The hook stops mistakes, not a determined agent: an agent can skip a
+  local hook (`--no-verify`, a fresh clone without it) or write an
+  approval under someone else's name. `--ci` and separate identities
+  are the answer to both.
+- The hook tests the tip only, and a weakened test still passes.
+- Review time saved is not measured. The digest prints the share it
+  routed to you, so you can measure it on your own repository.
+
 **Three more months of running a fleet in production, folded in; and, for
 the first time, tools.** 2.0 wrote down what a fleet costs. 3.0 adds what
 the fleet taught about forgetting inside a session, handing off, pushing
@@ -64,8 +88,9 @@ Added:
   `docs/standing-orders.md` with a stub, and defaults fill the rest (see
   Changed); `--set NAME=VALUE` fills any. `--list-modules` shows each
   module's blanks and tools to build. The digest prints the share of
-  commits it routed to you. `--hook` also works on a repository adopted with
-  `adopt.py`.
+  commits it routed to you. It refuses to install the brief into a
+  repository adopted with `adopt.py`, since both write `AGENTS.md`;
+  `--hook` and `--ci` still work there.
 - **A front door and a community.** The README is now one screen: what
   the kit does, three rules, the demo, one install line, honest limits and
   how it compares. The long material moved to `docs/reference.md`. New:
@@ -144,7 +169,8 @@ Added:
   before the scrub may read clear.
 - `scripts/build_dist.py`: a deterministic release zip and `SHA256SUMS`;
   `--check` builds it twice and proves the builds match. CI runs the
-  gates on Python 3.11 and 3.12 with read-only permissions.
+  gates on Python 3.9 (the floor, on ubuntu-24.04) and 3.12 with
+  read-only permissions.
 - A root `AGENTS.md` for agents working on this repository, so the kit
   runs on its own method; `VERSION`; and `pyproject.toml`, which installs
   the `sdlc` command.
@@ -170,7 +196,7 @@ Changed:
   how to use the same files as prompts with any tool. The prose briefs,
   core and modules, are canonical for every rule's wording and layer;
   `sdlc/rules/upstream.yaml` must agree.
-- **Coordinator is the generic noun.** `sub-qb.md` becomes `coordinator.md`; the old seat names survive only in this history and the installer's rename map. <!-- kit-check: allow-retired-term -->
+- **Coordinator is the generic noun.** `sub-qb.md` (the lane-coordinator brief) becomes `coordinator.md`; the old seat names survive only in this history and the installer's rename map. <!-- kit-check: allow-retired-term -->
   The installer reports an old copy left in a target and never deletes it.
 - **Push on green, with five stop classes.** The agent analyses, builds,
   tests and commits freely; the coordinator pushes when the test command
@@ -180,9 +206,9 @@ Changed:
   deletions or history rewrites, and public surfaces wait for a human,
   per push. A plain "hold" stops every push, and an out-of-band brake
   stops scheduled work. A team that wants a human on every push says so
-  in its overlay. 2.0's "ADBTC" section is now "Build Freely, Push on Green". <!-- kit-check: allow-retired-term -->
-- **Plain names.** "Clean the Kitchen as You Cook" is now "Leave It
-  Clean", and the gauge half of 2.0's "Physician, Heal Thyself" section
+  in its overlay. 2.0's "ADBTC" section (its push-approval rule) is now "Build Freely, Push on Green". <!-- kit-check: allow-retired-term -->
+- **Plain names.** "Clean the Kitchen as You Cook" (tidy as you go) is now "Leave It
+  Clean", and the gauge half of 2.0's "Physician, Heal Thyself" section (self-recovery)
   is now "Three States: Gauges Never Hide a Failure", an invariant, in
   the core. Its other half, "The Product Path Recovers Quietly", is a
   contract in the `quality` module.
@@ -218,12 +244,8 @@ Changed:
   never clear.
 - **Fix: the licence placeholder.** `LICENSE-MIT.txt` shipped in 2.0.0
   with its copyright holder left as an unfilled placeholder. The new
-  placeholder gate caught it. The holder is now Evolution Labs.
-- The README is shorter and written for people and AIs alike. Its
-  first screen answers "my agents flood me with pull requests" with a
-  mechanism (lanes propose, the coordinator admits on green, the hook
-  enforces green, the digest shows stop classes first) and says the
-  review load is not measured.
+  placeholder gate caught it. The holder is now Evolution Accelerator Inc.
+- The README is shorter; see "A front door and a community".
   `LICENSE-DECISION.md` paraphrases the licence ruling instead of quoting
   it.
 - The 2.0.0 release files are gone from `dist/`; `build_dist.py` builds
@@ -249,7 +271,7 @@ Withheld, deliberately:
   clean-room toolchain does not replace them; the chart commands stay
   placeholders you fill.
 - The optional profiles the tool design sketched (a multi-agent board, a
-  decision registry, CI templates). They are not built yet, and a profile
+  decision registry). They are not built yet, and a profile
   ships when it is built and tested, not before.
 - A measured express lane. It is designed, not measured; measure your own
   canary first.
