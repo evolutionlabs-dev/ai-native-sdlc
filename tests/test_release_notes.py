@@ -129,13 +129,17 @@ def test_release_runs_on_version_tags_with_write_only_on_its_job():
 
 def test_release_runs_the_three_gates_and_checks_the_tag_before_publishing():
     text = _job_block(RELEASE_YML.read_text())
-    order = ['release_notes.py --tag "$GITHUB_REF_NAME"', "python scripts/kit_check.py",
+    # The tag is $TAG (inputs.tag on a dispatch, the pushed tag otherwise):
+    # the station cuts its own releases (Commander, 2026-12-19).
+    order = ["Dispatch guard", 'release_notes.py --tag "$TAG"', "python scripts/kit_check.py",
              "python -m pytest -q", "python scripts/build_dist.py --check",
              "python scripts/build_dist.py\n", "gh release create"]
     at = [text.find(step) for step in order]
     assert -1 not in at and at == sorted(at), dict(zip(order, at))
     assert 'python-version: "3.12"' in text
     assert "dist/SHA256SUMS" in text and "--notes-file" in text and "--verify-tag" in text
+    # A dispatch pins a full SHA already on main and never overwrites a tag.
+    assert "^[0-9a-f]{40}$" in text and "already exists" in text and "is not on main" in text
 
 
 @pytest.mark.parametrize("workflow", [RELEASE_YML, CI_YML], ids=["release", "ci"])

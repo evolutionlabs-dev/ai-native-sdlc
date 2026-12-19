@@ -7,6 +7,16 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag to create and release, e.g. v3.0.0"
+        required: true
+        type: string
+      sha:
+        description: "Full 40-hex commit on main the tag points at"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,13 +26,30 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # to create the release and upload its files
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Dispatch guard (the station cuts its own releases, Commander 2026-12-19)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "::error::tag '$TAG' is not vMAJOR.MINOR[.PATCH]"; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-hex commit id"; exit 1; }
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then echo "::error::tag $TAG already exists"; exit 1; fi
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${SHA}...main" --jq .status)"
+          [[ "$status" == "ahead" || "$status" == "identical" ]] || { echo "::error::$SHA is not on main (compare: $status)"; exit 1; }
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha || github.ref }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
       - name: Tag matches VERSION, notes from CHANGELOG
-        run: python scripts/release_notes.py --tag "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+        run: python scripts/release_notes.py --tag "$TAG" > "$RUNNER_TEMP/notes.md"
       - name: Install test runner
         run: python -m pip install pytest
       - name: Kit gates
@@ -38,8 +65,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(cat VERSION)"
-          gh release create "$GITHUB_REF_NAME" \
+          # A dispatch creates the tag at the pinned SHA with the release
+          # (a GITHUB_TOKEN tag push would not trigger this workflow).
+          if [ -n "${{ inputs.sha }}" ]; then where=(--target "${{ inputs.sha }}"); else where=(--verify-tag); fi
+          gh release create "$TAG" \
             "dist/ai-native-sdlc-${version}.zip" dist/SHA256SUMS \
-            --title "$GITHUB_REF_NAME" \
+            --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            --verify-tag
+            "${where[@]}"
