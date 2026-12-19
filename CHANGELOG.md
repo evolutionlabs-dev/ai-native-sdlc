@@ -4,7 +4,7 @@ What each release of the AI-Native SDLC Kit added, changed or deliberately
 withheld, and why. The why is the part worth keeping: every rule in this
 kit carries its own reasoning, and so does every release decision.
 
-## 3.0.0 (unreleased: ships together with the Attention Factory repository)
+## 3.0.0 (2026-12-19)
 
 **In one screen.** Your agents can't push red tests, or changes you have
 marked risky, without you. A plain `sh` pre-push hook blocks a push whose
