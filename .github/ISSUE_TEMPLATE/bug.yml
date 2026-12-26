@@ -19,6 +19,6 @@ body:
     id: version
     attributes:
       label: Kit version, Python version and OS
-      placeholder: 3.0.0, Python 3.12, macOS 15
+      placeholder: 3.1.0, Python 3.12, macOS 15
     validations:
       required: true

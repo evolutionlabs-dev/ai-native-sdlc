@@ -60,9 +60,15 @@ the definition of done.
 ## 4. The pinned "read this first after any compaction" comment (contract)
 
 Pin one comment on the hand-off issue, written for a reader who has just lost
-the thread: **why** this seat exists, the human's **directions**, the current
-**state**, the **plan**, and the **rules** that bite. When it goes stale, post
-a new one and re-pin it. It is the first thing any compacted seat reads.
+the thread, in this order: the **founding document to read whole** before
+answering anything; **why** this seat exists and the human's **directions**;
+**how this seat tends to go wrong**; the current **state** and what waits on a
+person; the **plan**; and the **rules** that bite. Rules come last: a seat that
+wakes to rules alone comes back with procedure and no purpose.
+
+Date it, and say what to do when it is stale: do not trust it, rebuild it from
+the record. Then post the new one and re-pin it. It is the first thing any
+compacted seat reads.
 
 ## 5. The charter: read-in before hand-off (contract)
 
@@ -120,6 +126,23 @@ lose its rules in the summary and drift into lane work. So:
   that names the three exits.
 - **Re-certification proves mechanics, not competence.** After it passes, do
   the read-in of section 5 again before taking on new work.
+- **Then one question of judgment.** Take a proposal that sounds reasonable
+  and say which principle of the project it breaks, and why. Use a new
+  proposal each time, and have someone other than the seat grade it. If
+  nobody can, the reading is cannot-measure, not a pass.
+
+## 8. Check your own proposal first (contract)
+
+Before you put a proposal to the human, search the standing rules and past
+rulings for it, exactly as you would before asking a question. A seat rarely
+suspects that its own idea has already been ruled on. One proposed what its
+wake-up note, read that morning, told it not to do.
+
+## 9. Judge the hand-off by the first message (contract)
+
+Watch the next seat's first message. If it asks where things stand, it began
+behind. If it recites rules, it began with procedure. If it takes the next
+step, the hand-off worked. Record which one it was on the hand-off issue.
 
 ## The hook (binding: your team provides it; the kit installs none)
 

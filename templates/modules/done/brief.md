@@ -23,6 +23,14 @@ Dispatch the first run of a NEW scheduled job right after merging. But
 test a fix; its scheduled run is the production check. A hand run once
 rewrote a day of real records and set off a false alarm.
 
+**Green is not moving.** A scheduled job that succeeds has finished; that
+does not show that the thing it exists to produce has changed. One job ran
+green for months while its own safety check refused every result. For each
+scheduled job, compare its last success with the last change to its output,
+and explain the ones that have drifted apart: "nothing new to write" and
+"could not write" are different answers. If you cannot tell which, the
+reading is cannot-measure.
+
 Passing tests is necessary, not sufficient. **The hold is derived, for
 teams that measure; otherwise it is a fixed hold of {{DONE_FLOOR}} days.**
 For a defect with daily baseline rate `λ` and dispersion `φ` (burstiness;

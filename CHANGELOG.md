@@ -4,6 +4,39 @@ What each release of the AI-Native SDLC Kit added, changed or deliberately
 withheld, and why. The why is the part worth keeping: every rule in this
 kit carries its own reasoning, and so does every release decision.
 
+## 3.1.0 (2026-12-26)
+
+**In one screen.** 3.0 stopped bad pushes. 3.1 is about a worker that
+forgets, and how it comes back understanding the work and not only the
+rules. It changes two modules and adds one essay. The core brief, the
+hook, the tools and the installer are unchanged.
+
+Changed:
+
+- **`succession` module.** After the eight questions, one more that cannot
+  be looked up: given a proposal, which principle does it break, and why?
+  Seats check their own proposals against past rulings, not only their
+  questions. The wake-up note opens with the founding document, the
+  purpose and how the seat tends to go wrong, with rules last; it carries
+  a date. A hand-off is judged by the next seat's first message.
+- **`done` module.** Green is not moving: compare each scheduled job's
+  last success with the last change to its output.
+
+Added:
+
+- [Where the Next One Starts](docs/where-the-next-one-starts.md), an essay
+  for AI workers and the people who run them.
+- Four receipts, each observed once.
+
+Known limits:
+
+- Each new rule comes from one team on one day. None has been measured
+  over time.
+- They are rules, not tools. The kit ships no check for a job whose output
+  has stopped changing, and no grader for the judgment question.
+
+The limits listed under 3.0.0 still apply.
+
 ## 3.0.0 (2026-12-19)
 
 **In one screen.** Your agents can't push red tests, or changes you have

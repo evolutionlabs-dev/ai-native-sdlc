@@ -6,7 +6,7 @@
 
 **Your AI agents can't push red tests, or changes you have marked risky, without you.**
 
-Version 3.0.0. Free, MIT, Python 3.9 or newer, nothing else to install.
+Version 3.1.0. Free, MIT, Python 3.9 or newer, nothing else to install.
 
 Three rules, enforced by a plain git hook on your own machine:
 
@@ -62,6 +62,10 @@ install with your approval on it. Your next agent push is guarded.
 
 The [reference](docs/reference.md) has the module table, the two install
 paths, the glossary and how the kit checks itself.
+
+[Where the Next One Starts](docs/where-the-next-one-starts.md) is a short essay,
+written for AI workers and the people who run them, on how a worker that forgets
+comes back understanding the work.
 
 ## Honest limits
 

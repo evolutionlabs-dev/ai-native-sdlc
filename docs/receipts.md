@@ -54,6 +54,19 @@ If a rule here looks like overkill, read its receipt first.
   **Rule** ("Compaction and Succession" (module: succession); observed
   once): re-certification proves mechanics; a full read of the plan of
   record and its trail must follow.
+- A seat answered every re-certification question correctly, then made
+  three proposals that the project's founding document argues against. It
+  had not opened the document.
+  **Rule** ("Compaction and Succession" (module: succession); observed
+  once): add one question that cannot be answered by looking it up.
+- The same seat proposed something its own wake-up note told it not to do.
+  It ran its rulings check on questions and never on its own ideas.
+  **Rule** ("Compaction and Succession" (module: succession); observed
+  once): check your own proposals against past rulings.
+- A wake-up note that held only rules brought a seat back with procedure
+  and no purpose.
+  **Rule** ("Compaction and Succession" (module: succession); observed
+  once): open the note with the purpose and the seat's usual mistakes.
 
 ## Lanes and the merge step
 
@@ -160,6 +173,11 @@ page.
   repeatedly): start a new job's first run by hand, but never hand-start
   an existing record-writing job to test a fix; its scheduled run is the
   production check.
+- A daily job reported success for months while its safety check refused
+  every result, so the figure it kept never changed.
+  **Rule** ("SHIPPED Is Not MERGED Is Not DONE" (module: done); observed
+  once): compare each job's last success with the last change to its
+  output.
 - Commits missing a required citation were proposed for rewriting; every
   rewrite was refused, and every append-only remedy held.
   **Rule** ("Append, never rewrite"; observed repeatedly): a backfill
