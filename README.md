@@ -110,7 +110,7 @@ Its repository is at
 
 ## Join in
 
-Start with a [Discussion](https://github.com/evolutionlabs-dev/ai-native-sdlc/discussions):
+Start with a [receipt](https://github.com/evolutionlabs-dev/ai-native-sdlc/issues/new/choose):
 what broke in your fleet, and what the rule should have said. That is the most
 useful thing you can send. Then read [CONTRIBUTING.md](CONTRIBUTING.md): sign
 off your commits (`git commit -s`), AI-assisted work is welcome when you say

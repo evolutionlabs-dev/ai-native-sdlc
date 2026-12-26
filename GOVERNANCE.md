@@ -6,7 +6,7 @@ remembers what.
 ## Who decides
 
 For now, the founding maintainers at Evolution Labs decide. A decision is
-made in public, on an issue, a pull request or a Discussion, with a one-line
+made in public, on an issue or a pull request, with a one-line
 why. Nobody merges their own pull request.
 
 The two rules the kit exists for are not up for a vote: red never leaves,
@@ -18,7 +18,7 @@ Anyone can climb it. Each step is earned by work others can see.
 
 1. **User.** You run the kit. Your reports of what broke are the most useful
    thing we get.
-2. **Reporter.** You open issues and Discussions with receipts: what broke,
+2. **Reporter.** You open issues with receipts: what broke,
    and what the rule should have said.
 3. **Contributor.** A pull request of yours has been merged.
 4. **Reviewer.** After several merged pull requests and good reviews of
@@ -36,8 +36,8 @@ carry trailers for it: `Reported-by:`, `Reviewed-by:`, `Co-authored-by:` and
 ## How we work in the open
 
 - Every pull request and issue gets a first reply within 7 days.
-- A monthly post in Discussions says what is cooking: what landed, what is
-  in review, and what needs a hand.
+- The changelog says what landed. Open pull requests and issues show what
+  is in review and what needs a hand.
 - Contributions are signed off under the
   [Developer Certificate of Origin](https://developercertificate.org/)
   (`git commit -s`). There is no contributor licence agreement.

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Ask a question or share an idea
-    url: https://github.com/evolutionlabs-dev/ai-native-sdlc/discussions
-    about: Questions, ideas and show-and-tell go in Discussions.
+  - name: How contributions work here
+    url: https://github.com/evolutionlabs-dev/ai-native-sdlc/blob/main/CONTRIBUTING.md
+    about: What helps most, how readers are protected, and what we remove.
   - name: Report a security problem
     url: https://github.com/evolutionlabs-dev/ai-native-sdlc/security/advisories/new
     about: Report it privately, please, not in an issue.
